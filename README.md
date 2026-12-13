@@ -1,0 +1,24 @@
+# Perpustakaan Senang Baca — SDN Rorotan 01
+
+Aplikasi kunjungan perpustakaan. Berjalan di Cloudflare (Worker + Static Assets) dan menyimpan data
+**permanen** di database Cloudflare D1, sehingga HP dan komputer yang login dengan akun yang sama
+melihat data yang sama (tersinkronisasi otomatis).
+
+Login bawaan: username `senangbaca`, kata sandi `20100677`.
+
+## Struktur repositori (harus persis begini, di bagian paling atas/root)
+    wrangler.jsonc     <- pengaturan Cloudflare (database D1 dibuat otomatis)
+    package.json
+    src/index.js       <- login + penyimpanan D1
+    public/            <- file aplikasi (index.html, gambar, dll)
+
+## Deploy dari GitHub ke Cloudflare
+1. Dashboard Cloudflare > Workers & Pages > Create > **Import a repository** (Connect to Git), pilih repositori ini.
+2. Nama proyek: `senangbaca`. Build command: kosongkan. Deploy command: `npx wrangler deploy`. Klik Save and Deploy.
+3. Saat deploy pertama, Cloudflare membuat database D1 `senangbaca-db` otomatis dan menghubungkannya (binding `DB`).
+4. Buka alamat `https://senangbaca.<akun-anda>.workers.dev`, login, lalu cek `/api/health` : harus `"storage":"D1"`.
+
+Setiap kali file di GitHub diubah, Cloudflare otomatis deploy ulang. Data di D1 tidak terhapus.
+
+## Ganti username / kata sandi (opsional)
+Workers > senangbaca > Settings > Variables and secrets > tambah `APP_USERNAME` dan `APP_PASSWORD`, lalu deploy ulang.
