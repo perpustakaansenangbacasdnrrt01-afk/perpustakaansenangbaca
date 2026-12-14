@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Senang Baca" />
-<title>Perpustakaan Senang Baca — SDN Rorotan 01 v188</title>
+<title>Perpustakaan Senang Baca — SDN Rorotan 01 v189</title>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -3310,6 +3310,17 @@ async function flushSharedOnce(force){
 }
 function flushSharedState(force){sharedBusy++;const run=async()=>{try{return await flushSharedOnce(force)}finally{sharedBusy--}};const p=sharedFlushChain.then(run,run);sharedFlushChain=p.catch(()=>false);return p}
 async function pushSharedState(force){if(!SHARED_API)return false;setSharedDirty(true);if(force===true)setSharedForce(true);if(!sharedReady&&!sharedForce)return false;return flushSharedState(sharedForce)}
+// Kirim ke server di latar belakang: layar langsung diperbarui tanpa menunggu server.
+// Penanda "belum terkirim" dipasang seketika, jadi bila koneksi gagal / tab ditutup, data tetap dikirim otomatis nanti.
+let _pushBgTimer=null;
+function pushSharedBg(){
+  if(!SHARED_API)return Promise.resolve(false);
+  setSharedDirty(true);
+  clearTimeout(_pushBgTimer);
+  _pushBgTimer=setTimeout(()=>{_pushBgTimer=null;pushSharedState().catch(e=>console.warn('pushSharedBg:',e&&e.message||e))},250);
+  return Promise.resolve(true);
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&_pushBgTimer){clearTimeout(_pushBgTimer);_pushBgTimer=null;pushSharedState().catch(()=>{})}});
 async function replaceLocalFromShared(state){if(!state)return;await replaceAllVisits((Array.isArray(state.visits)?state.visits:[]).map(normalize));const m=state.master;if(m&&Array.isArray(m.classes)){CLASSES.splice(0,CLASSES.length,...uniqueClean(m.classes));for(const k of Object.keys(STUDENTS))delete STUDENTS[k];if(m.students&&typeof m.students==='object')Object.assign(STUDENTS,normalizeStudentsMap(m.students));BOOKS.splice(0,BOOKS.length,...(Array.isArray(m.books)?m.books.map(normalizeBookRecord).filter(b=>b.title):[]));Object.assign(PEOPLE,{...PEOPLE,...(m.people||{})});ITEMS.splice(0,ITEMS.length,...(Array.isArray(m.items)?m.items.map(normalizeItemRecord).filter(b=>b.name):[]));if(m.signatures&&typeof m.signatures==='object')MASTER.signatures={...DEFAULT_SIGNATURES,...m.signatures};if(typeof m.logo==='string')MASTER.logo=m.logo;setPromo(m.promo);try{ensureStudentNumbers()}catch(e){}try{localStorage.setItem(MASTER_KEY,JSON.stringify(sharedMasterPayload()))}catch(e){console.warn('localStorage penuh, data tetap aman di server:',e)}}}
 async function syncSharedState(initial=false){
   if(!SHARED_API){return false}
@@ -3945,10 +3956,10 @@ function confirmBulkDelete(){
 function deleteVisitsBulk(ids){return new Promise((resolve,reject)=>{const t=APP.db.transaction(APP.store,'readwrite');const st=t.objectStore(APP.store);ids.forEach(id=>st.delete(id));t.oncomplete=()=>resolve();t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error||new Error('Penghapusan data dibatalkan'))})}
 async function doBulkDelete(){
   const ids=[...selSet()]; if(!ids.length){closeModal();return}
-  try{await deleteVisitsBulk(ids);selSet().clear();await pushSharedState();closeModal();await loadData();showToast(`${ids.length} data kunjungan berhasil dihapus.`)}
+  try{await deleteVisitsBulk(ids);selSet().clear();pushSharedBg();closeModal();await loadData();showToast(`${ids.length} data kunjungan berhasil dihapus.`)}
   catch(err){console.error('doBulkDelete:',err);closeModal();showToast('Gagal menghapus data terpilih: '+(err?.message||'silakan coba lagi.'),'error')}
 }
-async function doDelete(id){await deleteVisit(id);await pushSharedState();closeModal();await loadData();showToast('Data kunjungan berhasil dihapus.');}
+async function doDelete(id){await deleteVisit(id);pushSharedBg();closeModal();await loadData();showToast('Data kunjungan berhasil dihapus.');}
 function openModal(html){document.getElementById('modal').innerHTML=html;document.getElementById('modalBackdrop').classList.add('show')}function closeModal(){document.getElementById('modalBackdrop').classList.remove('show')}
 function reportDataForExport(){return filtered('report')}
 async function exportVisitData(){
@@ -5874,7 +5885,7 @@ function bindMasterEvents(){document.querySelectorAll('[data-master-tab]').forEa
 function loadBookCatalog(){try{const el=document.getElementById('bookCatalogData');if(!el)throw new Error('Katalog buku tidak ditemukan');const raw=el.content?el.content.textContent:el.textContent;const lines=String(raw).replace(/\r/g,'').split('\n').map(s=>s.trimEnd()).filter(Boolean);const parsed=lines.slice(1).map(line=>{const p=line.split('\t');return normalizeBookRecord({title:p[1],author:p[2],volume:p[3],quantity:p[4],place:p[5],publisher:p[6],year:p[7],classification:p[8],isbn:p[9],physical:p[10]})}).filter(b=>b.title);BOOKS.splice(0,BOOKS.length,...parsed);console.log('Katalog buku dimuat:',BOOKS.length);}catch(e){console.error('Gagal memuat katalog buku',e);}}
 
 
-async function loadData(){APP.data=(await getAll()).map(normalize);refreshYears();updateDashboard();renderData();renderReport();renderStats()}
+async function loadData(){APP.data=(await getAll()).map(normalize);refreshYears();updateDashboard();if(APP.page==='data')renderData();if(APP.page==='report')renderReport();if(APP.page==='stats')renderStats()}
 
 // Events
 function bindFilters(){['fSearch','fDate','fMonth','fYear','fClass','fStatus','fPurpose'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{APP.currentPage=1;renderData()}));['rDate','rStart','rEnd','rMonth','rYear','rWeek','rClass','rStatus','rPurpose'].forEach(id=>document.getElementById(id).addEventListener('input',renderReport));['sStart','sEnd','sMonth','sYear','sClass','sStatus','sPurpose','sPeriod'].forEach(id=>document.getElementById(id).addEventListener('input',renderStats));}
@@ -5953,7 +5964,7 @@ if(['Membaca Buku','Meminjam Buku','Mengembalikan Buku'].includes(v.purpose)&&!v
  if(v.purpose==='Meminjam Buku'){const msgStok=checkBorrowAvailability(v);if(msgStok){showToast(msgStok,'error');return}}
  if(v.purpose==='Mengembalikan Buku'&&!APP.editing){const msgRet=checkReturnValidity(v);if(msgRet){showToast(msgRet,'error');return}}
  const common={status:v.status,className:v.className,date:v.date,time:v.time,purpose:v.purpose,books:v.books,bookDetails:v.bookDetails,otherPurpose:v.otherPurpose,note:v.note,updatedAt:v.updatedAt};
- if(APP.editing){const name=v.names[0];await updateVisit({...common,id:APP.editing,name});await pushSharedState();showToast('Data kunjungan berhasil diubah.')}else if(v.purpose==='Mengembalikan Buku'&&v.names.length===1&&v.books.length>1){const base=Date.now();for(let i=0;i<v.books.length;i++){await addVisit({...common,className:(v.classes&&v.classes[0])||common.className,books:[v.books[i]],bookDetails:[v.bookDetails[i]],name:v.names[0],createdAt:new Date(base+i).toISOString()});}await pushSharedState();showToast(`${v.books.length} data pengembalian berhasil disimpan.`)}else{const perVisitorBook=isPerVisitorBookPurpose(v.purpose)&&v.names.length>1&&v.books.length>1;for(let i=0;i<v.names.length;i++){const name=v.names[i];const rec=perVisitorBook?{...common,books:[v.books[i]],bookDetails:[v.bookDetails[i]]}:common;await addVisit({...rec,className:(v.classes&&v.classes[i])||common.className,name,createdAt:new Date().toISOString()});}await pushSharedState();showToast(`${v.names.length} data kunjungan berhasil disimpan.`)}resetForm();await loadData();});
+ if(APP.editing){const name=v.names[0];await updateVisit({...common,id:APP.editing,name});pushSharedBg();showToast('Data kunjungan berhasil diubah.')}else if(v.purpose==='Mengembalikan Buku'&&v.names.length===1&&v.books.length>1){const base=Date.now();for(let i=0;i<v.books.length;i++){await addVisit({...common,className:(v.classes&&v.classes[0])||common.className,books:[v.books[i]],bookDetails:[v.bookDetails[i]],name:v.names[0],createdAt:new Date(base+i).toISOString()});}pushSharedBg();showToast(`${v.books.length} data pengembalian berhasil disimpan.`)}else{const perVisitorBook=isPerVisitorBookPurpose(v.purpose)&&v.names.length>1&&v.books.length>1;for(let i=0;i<v.names.length;i++){const name=v.names[i];const rec=perVisitorBook?{...common,books:[v.books[i]],bookDetails:[v.bookDetails[i]]}:common;await addVisit({...rec,className:(v.classes&&v.classes[i])||common.className,name,createdAt:new Date().toISOString()});}pushSharedBg();showToast(`${v.names.length} data kunjungan berhasil disimpan.`)}resetForm();await loadData();});
 
 // v154: kotak saran nama murid (maks 4) untuk kolom Cari Nama Murid kelas utama
 (function(){const input=document.getElementById('studentSearch'),ac=document.getElementById('studentAutocomplete'),box=document.getElementById('studentChecklist');if(!input||!ac)return;
@@ -5985,7 +5996,7 @@ applyLibraryLogo();
 bindMasterEvents();
 renderCatalogPage();
 (async()=>{['status','className','staffName','purpose'].forEach(enableComboSearch);await openDB();populateSelects();resetForm();bindFilters();await loadData();renderMasterData();await syncSharedState(true);await loadData();renderMasterData();if(SHARED_API){sharedSyncTimer=setInterval(pollSharedState,/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)?5000:20000)}renderPromoPanel();await autoPromoteIfDue();setInterval(autoPromoteIfDue,3600000)})();
-if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=107',{updateViaCache:'none'}).catch(()=>{});}
+if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=108',{updateViaCache:'none'}).catch(()=>{});}
 </script>
 
 <script>
