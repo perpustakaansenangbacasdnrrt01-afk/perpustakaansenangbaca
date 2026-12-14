@@ -1,0 +1,15 @@
+{
+  "name": "Perpustakaan Senang Baca SDN Rorotan 01",
+  "short_name": "Senang Baca",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f0fdf4",
+  "theme_color": "#166534",
+  "description": "Aplikasi daftar kunjungan Perpustakaan Senang Baca SDN Rorotan 01",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
