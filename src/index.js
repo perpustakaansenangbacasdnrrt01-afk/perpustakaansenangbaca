@@ -12,7 +12,7 @@ const MAX_BODY = 15 * 1024 * 1024;    // batas data (15 MB) agar jumlah query pe
 const KEEP_RECENT = 10, KEEP_DAYS = 30, KEEP_RESCUE = 5;
 
 const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), {
-  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Pragma': 'no-cache', ...extra }
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }
 });
 const EMPTY_STATE = () => ({ version: 3, revision: 0, updatedAt: null, visits: [], master: null });
 const isValidState = s => !!s && typeof s === 'object' && Array.isArray(s.visits);
@@ -205,18 +205,8 @@ input{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;f
 ${error ? '<div class="err" role="alert">' + esc(error) + '</div>' : ''}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
 <label for="p">Kata sandi</label><div class="pw"><input id="p" name="password" type="password" autocomplete="current-password" required><button type="button" onclick="var i=document.getElementById('p');var s=i.type==='password';i.type=s?'text':'password';this.textContent=s?'Sembunyikan':'Tampilkan'">Tampilkan</button></div>
-<button class="btn" type="submit" id="lbtn">Masuk</button></form><script>
-document.querySelector('form').addEventListener('submit',async function(e){
-  e.preventDefault();var b=document.getElementById('lbtn');b.disabled=true;b.textContent='Memuat...';
-  try{
-    var r=await fetch('/__login',{method:'POST',body:new FormData(this),headers:{'X-Requested-With':'fetch'},credentials:'same-origin'});
-    var j=await r.json();
-    if(j&&j.ok){try{localStorage.setItem('sbLoginOk',String(Date.now()+30*864e5))}catch(x){}location.replace('/');return;}
-    location.reload();
-  }catch(err){this.submit();}
-});
-</script></body></html>`;
-  return new Response(html, { status: error ? 401 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Login-Page': '1' } });
+<button class="btn" type="submit">Masuk</button></form></body></html>`;
+  return new Response(html, { status: error ? 401 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 async function handleLogin(request, env, secure) {
   let username = '', password = '';
@@ -252,7 +242,7 @@ export default {
     if (!env.DB) return json({ ok: false, error: 'Penyimpanan D1 belum dihubungkan. Tambahkan binding D1 bernama DB pada wrangler.jsonc (d1_databases), lalu deploy ulang.' }, 503);
     try {
       await ensureSchema(env.DB);
-      if (p === '/api/health') { const m = await env.DB.prepare("SELECT revision, weight, updated_at FROM pb_meta WHERE id = 1").first(); return json({ ok: true, storage: 'D1', revision: Number((m && m.revision) || 0), weight: Number((m && m.weight) || 0), updatedAt: m ? m.updated_at : null, login: true }); }
+      if (p === '/api/health') { const m = await readMeta(env.DB); return json({ ok: true, storage: 'D1', revision: Number(m.revision || 0), weight: Number(m.weight || 0), updatedAt: m.updated_at, login: true }); }
       if (p === '/api/history' && request.method === 'GET') { const m = await readMeta(env.DB); return json({ ok: true, current: Number(m.revision || 0), history: parseHistory(m).map(h => ({ rev: h.rev, at: h.at, weight: h.weight })).reverse() }); }
       if (p === '/api/state') {
         if (request.method === 'GET') return await handleStateGet(env.DB, url);
