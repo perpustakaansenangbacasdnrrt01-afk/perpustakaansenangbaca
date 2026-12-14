@@ -206,7 +206,7 @@ ${error ? '<div class="err" role="alert">' + esc(error) + '</div>' : ''}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
 <label for="p">Kata sandi</label><div class="pw"><input id="p" name="password" type="password" autocomplete="current-password" required><button type="button" onclick="var i=document.getElementById('p');var s=i.type==='password';i.type=s?'text':'password';this.textContent=s?'Sembunyikan':'Tampilkan'">Tampilkan</button></div>
 <button class="btn" type="submit">Masuk</button></form></body></html>`;
-  return new Response(html, { status: error ? 401 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  return new Response(html, { status: error ? 401 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-SB-Page': 'login' } });
 }
 async function handleLogin(request, env, secure) {
   let username = '', password = '';

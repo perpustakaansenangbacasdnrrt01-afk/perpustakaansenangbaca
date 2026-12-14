@@ -1,6 +1,8 @@
-const CACHE='senang-baca-v191';
+const CACHE='senang-baca-v192';
 const APP_ASSETS=['./','./index.html','./manifest.webmanifest','./logo_perpustakaan.jpg','./logo_perpustakaan_dashboard.png','./katalog_full.tsv','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon-48.png','./kartu_template_anggota.png','./kartu_template_murid.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>Promise.all(APP_ASSETS.map(a=>c.add(a).catch(()=>{})))).then(()=>self.skipWaiting())));
+// Pustaka pihak ketiga (dimuat dengan crossorigin) ikut disimpan agar aplikasi cepat terbuka dan tetap jalan saat sinyal lemah.
+const CDN_ASSETS=['https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js','https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js','https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js','https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>Promise.all([...APP_ASSETS.map(a=>c.add(a).catch(()=>{})),...CDN_ASSETS.map(a=>c.add(new Request(a,{mode:'cors'})).catch(()=>{}))])).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('senang-baca-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET') return;
@@ -8,13 +10,22 @@ self.addEventListener('fetch',e=>{
   if(url.pathname.includes('/api/')||url.pathname.startsWith('/__')||url.pathname==='/logout') return;
   const isAppShell=url.pathname.endsWith('/index.html')||url.pathname.endsWith('/sw.js')||url.pathname.endsWith('/')||url.pathname.endsWith('/manifest.webmanifest');
   if(isAppShell){
-    // Cepat: validasi ke server memakai ETag (304 = tanpa unduh ulang). Jika server lambat >1,5 detik dan ada salinan tersimpan, langsung pakai salinan.
-    const net=fetch(e.request,{cache:'no-cache'}).then(res=>{if(res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return res});
-    e.waitUntil(net.catch(()=>{}));
-    e.respondWith(caches.match(e.request).then(cached=>{
-      if(!cached)return net.catch(()=>caches.match('./index.html'));
-      return Promise.race([net.catch(()=>cached),new Promise(r=>setTimeout(()=>r(cached),1500))]);
-    }));
+    // v192: langsung buka dari salinan tersimpan (tanpa menunggu server), lalu perbarui salinan di latar belakang.
+    // Versi baru otomatis dipakai pada pembukaan berikutnya; halaman diberi tahu lewat pesan 'sb-update'.
+    const req=e.request;
+    const refresh=(async()=>{
+      try{
+        const res=await fetch(req,{cache:'no-cache'});
+        if(!res.ok||res.headers.get('X-SB-Page')==='login')return res;   // halaman login dari server tidak disimpan
+        const c=await caches.open(CACHE);
+        const old=await c.match(req);
+        await c.put(req,res.clone());
+        if(old){const a=old.headers.get('ETag'),b=res.headers.get('ETag');if(a&&b&&a!==b){(await self.clients.matchAll()).forEach(x=>x.postMessage({type:'sb-update'}))}}
+        return res;
+      }catch(err){return null}
+    })();
+    e.waitUntil(refresh);
+    e.respondWith(caches.match(req).then(cached=>cached||refresh.then(r=>r||caches.match('./index.html')).then(r=>r||Response.error())));
     return;
   }
   e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{if(res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return res}).catch(()=>caches.match('./index.html'))));

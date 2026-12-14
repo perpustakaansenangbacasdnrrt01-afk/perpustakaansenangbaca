@@ -11,11 +11,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Senang Baca" />
-<title>Perpustakaan Senang Baca — SDN Rorotan 01 v191</title>
-<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+<title>Perpustakaan Senang Baca — SDN Rorotan 01 v192</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+<script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 <style>
   :root{
     --primary:#166534; --primary-2:#22c55e; --accent:#f59e0b; --sky:#0ea5e9;
@@ -3277,7 +3278,7 @@ function updateVisit(v){return new Promise((resolve,reject)=>{const r=tx('readwr
 function deleteVisit(id){return new Promise((resolve,reject)=>{const r=tx('readwrite').delete(id);r.onsuccess=()=>resolve();r.onerror=()=>reject(r.error)})}
 function sharedMasterPayload(){return {classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',promo:promoForSave()}}
 function sharedHash(state){try{return JSON.stringify(state)}catch(e){return ''}}
-async function fetchSharedState(){if(!SHARED_API)return null;try{const r=await fetch(SHARED_API,{cache:'no-store'});if(r.status===401){location.reload();return null}if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){console.warn('Sinkronisasi server tidak tersedia:',e.message);return null}}
+async function fetchSharedState(){if(!SHARED_API)return null;try{const r=await fetch(SHARED_API,{cache:'no-store'});if(r.status===401){window.__sbAuthLost=true;try{window.sbForget&&window.sbForget();document.documentElement.classList.add('sb-locked')}catch(e){}return null}if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){console.warn('Sinkronisasi server tidak tersedia:',e.message);return null}}
 function stableKey(v){return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,kk)=>(o[kk]=x[kk],o),{}):x)}
 function visitKey(v){const c={...normalize(v)};delete c.id;return stableKey(c)}
 // Gabungkan data server dengan data lokal: semua kunjungan server dipertahankan, kunjungan lokal yang belum ada di server ditambahkan.
@@ -3322,8 +3323,16 @@ function pushSharedBg(){
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&_pushBgTimer){clearTimeout(_pushBgTimer);_pushBgTimer=null;pushSharedState().catch(()=>{})}});
 async function replaceLocalFromShared(state){if(!state)return;await replaceAllVisits((Array.isArray(state.visits)?state.visits:[]).map(normalize));const m=state.master;if(m&&Array.isArray(m.classes)){CLASSES.splice(0,CLASSES.length,...uniqueClean(m.classes));for(const k of Object.keys(STUDENTS))delete STUDENTS[k];if(m.students&&typeof m.students==='object')Object.assign(STUDENTS,normalizeStudentsMap(m.students));BOOKS.splice(0,BOOKS.length,...(Array.isArray(m.books)?m.books.map(normalizeBookRecord).filter(b=>b.title):[]));Object.assign(PEOPLE,{...PEOPLE,...(m.people||{})});ITEMS.splice(0,ITEMS.length,...(Array.isArray(m.items)?m.items.map(normalizeItemRecord).filter(b=>b.name):[]));if(m.signatures&&typeof m.signatures==='object')MASTER.signatures={...DEFAULT_SIGNATURES,...m.signatures};if(typeof m.logo==='string')MASTER.logo=m.logo;setPromo(m.promo);try{ensureStudentNumbers()}catch(e){}try{localStorage.setItem(MASTER_KEY,JSON.stringify(sharedMasterPayload()))}catch(e){console.warn('localStorage penuh, data tetap aman di server:',e)}}}
+async function localSharedWeight(){let w=(await getAll()).length+BOOKS.length+ITEMS.length;for(const k of Object.keys(STUDENTS))if(Array.isArray(STUDENTS[k]))w+=STUDENTS[k].length;return w}
 async function syncSharedState(initial=false){
   if(!SHARED_API){return false}
+  // v192: saat aplikasi dibuka, cukup cek nomor revisi server (kecil). Jika sama dengan salinan di perangkat dan tidak ada perubahan tertunda, tidak perlu mengunduh seluruh data.
+  if(initial&&!sharedDirty&&!sharedForce&&sharedRevision!==null){
+    try{const hr=await fetch('./api/health',{cache:'no-store'});
+      if(hr.status===401){window.__sbAuthLost=true;try{window.sbForget&&window.sbForget();document.documentElement.classList.add('sb-locked')}catch(e){}return false}
+      if(hr.ok){const hj=await hr.json();if(hj&&hj.ok&&Number(hj.revision)===Number(sharedRevision)&&Number(hj.weight)===await localSharedWeight()){sharedReady=true;return true}}
+    }catch(e){}
+  }
   const state=await fetchSharedState();if(!state)return false;
   const hasServerData=Array.isArray(state.visits)&&state.visits.length>0;const hasServerMaster=!!state.master;
   const serverRev=Number(state.revision||0);
@@ -3340,7 +3349,20 @@ async function syncSharedState(initial=false){
   }
   sharedReady=true;return false;
 }
-async function pollSharedState(){if(!SHARED_API||sharedBusy||restoreBusy)return;if(!sharedReady){await syncSharedState(true);if(sharedReady)await refreshSharedUI();return}if(sharedDirty||sharedForce){await flushSharedState(sharedForce);return}try{const hr=await fetch('./api/health',{cache:'no-store'});if(hr.ok){const hj=await hr.json();if(hj&&hj.ok&&sharedRevision!==null&&Number(hj.revision)===Number(sharedRevision))return}}catch(e){}
+// v192: data dari perangkat lain tidak diterapkan saat formulir Daftar Kunjungan sedang diisi (agar isian tidak hilang); diterapkan otomatis setelah disimpan/dikosongkan.
+function sharedFormInProgress(){try{if(APP.page!=='input')return false;const g=id=>document.getElementById(id);return !!((g('className')&&g('className').value)||(g('purpose')&&g('purpose').value)||(g('studentSearch')&&g('studentSearch').value))}catch(e){return false}}
+let _pollBusy=false,_lastPollAt=0;
+async function pollSharedState(){if(_pollBusy)return;_pollBusy=true;_lastPollAt=Date.now();try{await pollSharedStateRun()}finally{_pollBusy=false}}
+function startSharedPolling(){
+  if(!SHARED_API||sharedSyncTimer)return;
+  // Layar terbuka: cek tiap 4 detik (hanya membaca nomor revisi, ringan). Tab/aplikasi tersembunyi: cukup tiap 20 detik.
+  sharedSyncTimer=setInterval(()=>{if(document.visibilityState==='visible'||Date.now()-_lastPollAt>=20000)pollSharedState()},4000);
+  // Begitu aplikasi dibuka kembali / jendela aktif / internet tersambung lagi: langsung cek tanpa menunggu.
+  const kick=()=>{if(document.visibilityState==='visible')pollSharedState()};
+  document.addEventListener('visibilitychange',kick);window.addEventListener('focus',kick);window.addEventListener('online',kick);window.addEventListener('pageshow',kick);
+}
+async function pollSharedStateRun(){if(!SHARED_API||sharedBusy||restoreBusy)return;if(!sharedReady){await syncSharedState(true);if(sharedReady)await refreshSharedUI();return}if(sharedDirty||sharedForce){await flushSharedState(sharedForce);return}try{const hr=await fetch('./api/health',{cache:'no-store'});if(hr.ok){const hj=await hr.json();if(hj&&hj.ok&&sharedRevision!==null&&Number(hj.revision)===Number(sharedRevision))return}}catch(e){}
+if(sharedFormInProgress())return;
 const state=await fetchSharedState();if(!state||sharedBusy||restoreBusy||sharedDirty)return;const h=sharedHash(state);if(h&&h!==lastSharedHash){await replaceLocalFromShared(state);lastSharedHash=h;setSharedRevision(state.revision||0);populateSelects();populateStudentNames();populateStaffNames();renderMasterData();renderCatalogPage();await loadData();updateBackupSummary();showToast('Data dari browser lain berhasil disinkronkan.','success')}}
 function todayISO(){const d=new Date();const z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`}
 // v147: hari non-kerja untuk tanggal Input Kunjungan = Sabtu, Minggu, libur nasional, dan cuti bersama.
@@ -6010,8 +6032,8 @@ try{ensureStudentNumbers()}catch(e){console.error(e)}
 applyLibraryLogo();
 bindMasterEvents();
 renderCatalogPage();
-(async()=>{['status','className','staffName','purpose'].forEach(enableComboSearch);await openDB();populateSelects();resetForm();bindFilters();await loadData();renderMasterData();await syncSharedState(true);await loadData();renderMasterData();if(SHARED_API){sharedSyncTimer=setInterval(pollSharedState,/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)?5000:20000)}renderPromoPanel();await autoPromoteIfDue();setInterval(autoPromoteIfDue,3600000)})();
-if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=110',{updateViaCache:'none'}).catch(()=>{});}
+(async()=>{['status','className','staffName','purpose'].forEach(enableComboSearch);await openDB();populateSelects();resetForm();bindFilters();await loadData();renderMasterData();startSharedPolling();sharedBusy++;try{await syncSharedState(true)}finally{sharedBusy--}if(window.__sbAuthLost)return;await loadData();renderMasterData();renderPromoPanel();await autoPromoteIfDue();setInterval(autoPromoteIfDue,3600000)})();
+if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=110',{updateViaCache:'none'}).catch(()=>{});navigator.serviceWorker.addEventListener('message',ev=>{if(ev.data&&ev.data.type==='sb-update'){try{showToast('Versi baru aplikasi sudah siap. Tutup lalu buka kembali aplikasi untuk memakainya.','success')}catch(e){}}});}
 </script>
 
 <script>
