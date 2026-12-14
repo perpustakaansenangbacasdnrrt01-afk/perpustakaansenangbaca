@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Senang Baca" />
-<title>Perpustakaan Senang Baca — SDN Rorotan 01 v192</title>
+<title>Perpustakaan Senang Baca — SDN Rorotan 01 v193</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
 <script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -136,6 +136,24 @@ html.sb-locked #sbLogin{display:flex}
   window.sbRemember=function(){try{localStorage.setItem(KEY,String(Date.now()+DAYS*864e5))}catch(e){}};
   window.sbForget=function(){try{localStorage.removeItem(KEY)}catch(e){}};
   window.sbLocalOk=localOk;
+})();
+</script>
+<script>
+// v193: mulai cek revisi + unduh data terbaru dari server SEKARANG (paralel dengan pemuatan halaman), supaya dashboard
+// langsung menampilkan data terbaru setelah refresh tanpa menunggu seluruh aplikasi selesai dimuat.
+(function(){
+  if(!/^https?:$/.test(location.protocol))return;
+  var pre={t:Date.now(),used:{}};window.__sbPre=pre;
+  try{
+    pre.health=fetch('./api/health',{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.status===401?{auth:false}:(r.ok?r.json():null)}).catch(function(){return null});
+    pre.state=pre.health.then(function(h){
+      if(!h||h.auth===false||!h.ok)return null;
+      var lr=null;try{lr=localStorage.getItem('senangBacaSharedRevV145')}catch(e){}
+      if(lr!==null&&lr!==''&&Number(lr)===Number(h.revision))return null;   // sudah sama dengan server: tidak perlu unduh
+      return fetch('./api/state',{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).catch(function(){return null});
+    });
+  }catch(e){}
+  window.sbTakePre=function(kind){var p=window.__sbPre;if(!p||p.used[kind]||!p[kind]||Date.now()-p.t>30000)return null;p.used[kind]=1;return p[kind]};
 })();
 </script>
 </head>
@@ -3328,12 +3346,17 @@ async function syncSharedState(initial=false){
   if(!SHARED_API){return false}
   // v192: saat aplikasi dibuka, cukup cek nomor revisi server (kecil). Jika sama dengan salinan di perangkat dan tidak ada perubahan tertunda, tidak perlu mengunduh seluruh data.
   if(initial&&!sharedDirty&&!sharedForce&&sharedRevision!==null){
-    try{const hr=await fetch('./api/health',{cache:'no-store'});
-      if(hr.status===401){window.__sbAuthLost=true;try{window.sbForget&&window.sbForget();document.documentElement.classList.add('sb-locked')}catch(e){}return false}
-      if(hr.ok){const hj=await hr.json();if(hj&&hj.ok&&Number(hj.revision)===Number(sharedRevision)&&Number(hj.weight)===await localSharedWeight()){sharedReady=true;return true}}
+    let hj=null;
+    try{const ph=window.sbTakePre&&window.sbTakePre('health');
+      if(ph){hj=await ph}else{const hr=await fetch('./api/health',{cache:'no-store'});if(hr.status===401)hj={auth:false};else if(hr.ok)hj=await hr.json()}
     }catch(e){}
+    if(hj&&hj.auth===false){window.__sbAuthLost=true;try{window.sbForget&&window.sbForget();document.documentElement.classList.add('sb-locked')}catch(e){}return false}
+    try{if(hj&&hj.ok&&Number(hj.revision)===Number(sharedRevision)&&Number(hj.weight)===await localSharedWeight()){sharedReady=true;return true}}catch(e){}
   }
-  const state=await fetchSharedState();if(!state)return false;
+  let state=null;
+  if(initial){const pst=window.sbTakePre&&window.sbTakePre('state');if(pst){try{state=await pst}catch(e){state=null}}}
+  if(!state)state=await fetchSharedState();
+  if(!state)return false;
   const hasServerData=Array.isArray(state.visits)&&state.visits.length>0;const hasServerMaster=!!state.master;
   const serverRev=Number(state.revision||0);
   const localVisits=await getAll();
@@ -3355,8 +3378,8 @@ let _pollBusy=false,_lastPollAt=0;
 async function pollSharedState(){if(_pollBusy)return;_pollBusy=true;_lastPollAt=Date.now();try{await pollSharedStateRun()}finally{_pollBusy=false}}
 function startSharedPolling(){
   if(!SHARED_API||sharedSyncTimer)return;
-  // Layar terbuka: cek tiap 4 detik (hanya membaca nomor revisi, ringan). Tab/aplikasi tersembunyi: cukup tiap 20 detik.
-  sharedSyncTimer=setInterval(()=>{if(document.visibilityState==='visible'||Date.now()-_lastPollAt>=20000)pollSharedState()},4000);
+  // Layar terbuka: cek tiap 3 detik (hanya membaca nomor revisi, ringan). Tab/aplikasi tersembunyi: cukup tiap 20 detik.
+  sharedSyncTimer=setInterval(()=>{if(document.visibilityState==='visible'||Date.now()-_lastPollAt>=20000)pollSharedState()},3000);
   // Begitu aplikasi dibuka kembali / jendela aktif / internet tersambung lagi: langsung cek tanpa menunggu.
   const kick=()=>{if(document.visibilityState==='visible')pollSharedState()};
   document.addEventListener('visibilitychange',kick);window.addEventListener('focus',kick);window.addEventListener('online',kick);window.addEventListener('pageshow',kick);

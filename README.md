@@ -32,7 +32,9 @@ Menu Data Kunjungan: centang data yang ingin dihapus (atau centang kotak di judu
 "Pilih semua hasil filter"), lalu klik **Hapus Terpilih**.
 
 ## Sinkronisasi HP <-> Komputer (v192)
-Perubahan di satu perangkat otomatis muncul di perangkat lain tanpa refresh: layar yang terbuka mengecek nomor revisi tiap 4 detik
+Perubahan di satu perangkat otomatis muncul di perangkat lain tanpa refresh: layar yang terbuka mengecek nomor revisi tiap 3 detik
 (sangat ringan) dan langsung mengecek saat aplikasi dibuka kembali / jendela aktif / internet tersambung. Data dari perangkat lain
 tidak diterapkan saat formulir Daftar Kunjungan sedang diisi; diterapkan setelah formulir disimpan atau dikosongkan.
 Aplikasi dibuka langsung dari salinan tersimpan dan diperbarui di latar belakang (versi baru dipakai saat dibuka berikutnya).
+
+Saat halaman di-refresh/dibuka, pengecekan dan pengunduhan data terbaru dimulai paling awal (paralel dengan pemuatan halaman), sehingga dashboard langsung menampilkan data terbaru (v193).

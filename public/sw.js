@@ -1,4 +1,4 @@
-const CACHE='senang-baca-v192';
+const CACHE='senang-baca-v193';
 const APP_ASSETS=['./','./index.html','./manifest.webmanifest','./logo_perpustakaan.jpg','./logo_perpustakaan_dashboard.png','./katalog_full.tsv','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon-48.png','./kartu_template_anggota.png','./kartu_template_murid.png'];
 // Pustaka pihak ketiga (dimuat dengan crossorigin) ikut disimpan agar aplikasi cepat terbuka dan tetap jalan saat sinyal lemah.
 const CDN_ASSETS=['https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js','https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js','https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js','https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'];
