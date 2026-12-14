@@ -1,7 +1,7 @@
 {
   "name": "Perpustakaan Senang Baca SDN Rorotan 01",
   "short_name": "Senang Baca",
-  "start_url": "./",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f0fdf4",
