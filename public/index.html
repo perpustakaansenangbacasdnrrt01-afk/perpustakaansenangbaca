@@ -173,14 +173,14 @@ html.sb-locked #sbLogin{display:flex}
       var ct=r.headers.get('Content-Type')||'';
       if(ct.indexOf('application/json')>=0){
         var j=await r.json();
-        if(j.ok){open_();go.disabled=false;return location.reload()}
+        if(j.ok){open_();$('sbP').value='';go.disabled=false;if(window.sbOnLoginSuccess)window.sbOnLoginSuccess();return}
         showErr(j.error||'Username atau kata sandi salah.');go.disabled=false;return;
       }
       throw new Error('no-server');
     }catch(e){
       // Tanpa server login: cocokkan lewat hash di perangkat.
       try{
-        if(await sha(u+'|'+p)===HASH){open_()}else{showErr('Username atau kata sandi salah.')}
+        if(await sha(u+'|'+p)===HASH){open_();$('sbP').value='';if(window.sbOnLoginSuccess)window.sbOnLoginSuccess()}else{showErr('Username atau kata sandi salah.')}
       }catch(e2){showErr('Tidak dapat memeriksa login. Buka lewat https.')}
     }
     go.disabled=false;
@@ -3277,13 +3277,32 @@ function updateVisit(v){return new Promise((resolve,reject)=>{const r=tx('readwr
 function deleteVisit(id){return new Promise((resolve,reject)=>{const r=tx('readwrite').delete(id);r.onsuccess=()=>resolve();r.onerror=()=>reject(r.error)})}
 function sharedMasterPayload(){return {classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',promo:promoForSave()}}
 function sharedHash(state){try{return JSON.stringify(state)}catch(e){return ''}}
-async function fetchSharedState(){if(!SHARED_API)return null;try{const r=await fetch(SHARED_API,{cache:'no-store'});if(r.status===401){location.reload();return null}if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){console.warn('Sinkronisasi server tidak tersedia:',e.message);return null}}
+const sbSyncChannel=('BroadcastChannel' in window)?new BroadcastChannel('senang-baca-sync'):null;
+function lockForAuth(){try{if(window.sbForget)window.sbForget();document.documentElement.classList.add('sb-locked');const u=document.getElementById('sbU');if(u)u.focus()}catch(e){}}
+async function fetchSharedState(){if(!SHARED_API)return null;try{const r=await fetch(SHARED_API,{cache:'no-store'});if(r.status===401){lockForAuth();return null}if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){console.warn('Sinkronisasi server tidak tersedia:',e.message);return null}}
 function stableKey(v){return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,kk)=>(o[kk]=x[kk],o),{}):x)}
 function visitKey(v){const c={...normalize(v)};delete c.id;return stableKey(c)}
 // Gabungkan data server dengan data lokal: semua kunjungan server dipertahankan, kunjungan lokal yang belum ada di server ditambahkan.
 async function mergeServerIntoLocal(cur){const local=await getAll();const srv=Array.isArray(cur.visits)?cur.visits:[];const seen=new Set(srv.map(visitKey));const extra=local.filter(v=>!seen.has(visitKey(v))).map(v=>{const c={...v};delete c.id;return c});await replaceLocalFromShared({...cur,visits:[...srv,...extra]})}
 async function sendRescueCopy(){try{if(!SHARED_API)return;const body=JSON.stringify({version:3,visits:await getAll(),master:sharedMasterPayload()});await fetch(SHARED_API.replace(/state$/,'rescue'),{method:'POST',headers:{'Content-Type':'application/json'},body})}catch(e){}}
-async function refreshSharedUI(){try{populateSelects();populateStudentNames();populateStaffNames();renderMasterData();renderCatalogPage();await loadData();updateBackupSummary()}catch(e){console.warn('Penyegaran tampilan setelah sinkronisasi:',e)}}
+async function refreshSharedUI(){
+  try{
+    if(APP.page==='input'){
+      const prevVals={};
+      ['status','className','staffName','purpose','fClass','rClass','sClass','fPurpose','rPurpose','sPurpose','fMonth','rMonth','sMonth'].forEach(id=>{const el=document.getElementById(id);if(el)prevVals[id]=el.value});
+      const prevStudents=getPrimarySelectedStudentNames();
+      populateSelects();
+      Object.entries(prevVals).forEach(([id,val])=>{const el=document.getElementById(id);if(el&&val&&[...el.options].some(o=>o.value===val))el.value=val});
+      if(prevVals.staffName){const sEl=document.getElementById('staffName');if(sEl)sEl.dataset.selected=prevVals.staffName}
+      syncClassForStatus();
+      if(document.getElementById('status')?.value==='Murid')populateStudentNames(prevStudents);
+      comboSyncAll();
+    }else{
+      populateSelects();populateStudentNames();populateStaffNames();
+    }
+    renderMasterData();renderCatalogPage();populateSignatureForm();applyLibraryLogo();renderPromoPanel();await loadData();updateBackupSummary();
+  }catch(e){console.warn('Penyegaran tampilan setelah sinkronisasi:',e)}
+}
 async function flushSharedOnce(force){
   if(!SHARED_API)return false;
   let merged=false;
@@ -3292,12 +3311,14 @@ async function flushSharedOnce(force){
       const state={version:3,updatedAt:new Date().toISOString(),visits:await getAll(),master:sharedMasterPayload()};
       if(!force&&sharedRevision!==null)state.baseRevision=sharedRevision;
       const r=await fetch(SHARED_API,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(state)});
+      if(r.status===401){lockForAuth();return false}
       if(r.status===409&&!force){let j=null;try{j=await r.json()}catch(e){}if(!j||!j.state)throw new Error('Konflik data tidak dapat dibaca');await sendRescueCopy();await mergeServerIntoLocal(j.state);setSharedRevision(j.state.revision||0);merged=true;continue}
       if(!r.ok)throw new Error('HTTP '+r.status);
       let info=null;try{info=await r.json()}catch(e){}
       lastSharedHash=(info&&info.revision!==undefined&&info.updatedAt)?sharedHash({version:3,updatedAt:info.updatedAt,visits:state.visits,master:state.master,revision:info.revision}):sharedHash(state);
       if(info&&info.revision!==undefined)setSharedRevision(info.revision);
       setSharedDirty(false);
+      if(sbSyncChannel)try{sbSyncChannel.postMessage({rev:info&&info.revision})}catch(e){}
       if(merged)await refreshSharedUI();
       return true;
     }
@@ -3317,7 +3338,7 @@ function pushSharedBg(){
   if(!SHARED_API)return Promise.resolve(false);
   setSharedDirty(true);
   clearTimeout(_pushBgTimer);
-  _pushBgTimer=setTimeout(()=>{_pushBgTimer=null;pushSharedState().catch(e=>console.warn('pushSharedBg:',e&&e.message||e))},250);
+  _pushBgTimer=setTimeout(()=>{_pushBgTimer=null;pushSharedState().catch(e=>console.warn('pushSharedBg:',e&&e.message||e))},120);
   return Promise.resolve(true);
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&_pushBgTimer){clearTimeout(_pushBgTimer);_pushBgTimer=null;pushSharedState().catch(()=>{})}});
@@ -3336,12 +3357,52 @@ async function syncSharedState(initial=false){
       if(sharedRevision!==null&&serverRev===sharedRevision){sharedReady=true;await flushSharedState(false);return true}
       await sendRescueCopy();await mergeServerIntoLocal(state);setSharedRevision(serverRev);lastSharedHash=sharedHash(state);sharedReady=true;await flushSharedState(false);return true;
     }
-    await replaceLocalFromShared(state);setSharedRevision(serverRev);lastSharedHash=sharedHash(state);sharedReady=true;return true;
+    const prevHash=lastSharedHash, prevRev=sharedRevision;
+    await replaceLocalFromShared(state);setSharedRevision(serverRev);lastSharedHash=sharedHash(state);sharedReady=true;
+    return prevRev!==serverRev || prevHash!==lastSharedHash;
   }
   sharedReady=true;return false;
 }
-async function pollSharedState(){if(!SHARED_API||sharedBusy||restoreBusy)return;if(!sharedReady){await syncSharedState(true);if(sharedReady)await refreshSharedUI();return}if(sharedDirty||sharedForce){await flushSharedState(sharedForce);return}try{const hr=await fetch('./api/health',{cache:'no-store'});if(hr.ok){const hj=await hr.json();if(hj&&hj.ok&&sharedRevision!==null&&Number(hj.revision)===Number(sharedRevision))return}}catch(e){}
-const state=await fetchSharedState();if(!state||sharedBusy||restoreBusy||sharedDirty)return;const h=sharedHash(state);if(h&&h!==lastSharedHash){await replaceLocalFromShared(state);lastSharedHash=h;setSharedRevision(state.revision||0);populateSelects();populateStudentNames();populateStaffNames();renderMasterData();renderCatalogPage();await loadData();updateBackupSummary();showToast('Data dari browser lain berhasil disinkronkan.','success')}}
+let sharedPolling=false, sharedPollQueued=false;
+async function pollSharedState(forceCheck=false){
+  if(!SHARED_API||document.documentElement.classList.contains('sb-locked'))return;
+  if(sharedBusy||restoreBusy||sharedPolling){sharedPollQueued=true;return}
+  sharedPolling=true;
+  try{
+    if(!sharedReady){
+      const updated=await syncSharedState(true);
+      if(updated)await refreshSharedUI();
+      return;
+    }
+    if(sharedDirty||sharedForce){
+      await flushSharedState(sharedForce);
+      return;
+    }
+    try{
+      const hr=await fetch('./api/health',{cache:'no-store'});
+      if(hr.status===401){lockForAuth();return}
+      if(hr.ok){
+        const hj=await hr.json();
+        if(hj&&hj.ok&&hj.revision!==undefined&&!forceCheck&&sharedRevision!==null&&Number(hj.revision)===Number(sharedRevision))return;
+      }
+    }catch(e){}
+    const state=await fetchSharedState();
+    if(!state||sharedBusy||restoreBusy||sharedDirty)return;
+    const srvRev=Number(state.revision||0);
+    const h=sharedHash(state);
+    if((sharedRevision!==null&&srvRev!==Number(sharedRevision))||(h&&h!==lastSharedHash)){
+      await replaceLocalFromShared(state);
+      lastSharedHash=h;
+      setSharedRevision(srvRev);
+      await refreshSharedUI();
+      showToast('Data terbaru berhasil disinkronkan otomatis.','success');
+    }
+  }finally{
+    sharedPolling=false;
+    if(sharedPollQueued){sharedPollQueued=false;setTimeout(()=>pollSharedState(false),50)}
+  }
+}
+if(sbSyncChannel){sbSyncChannel.onmessage=()=>{pollSharedState(true)}}
 function todayISO(){const d=new Date();const z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`}
 // v147: hari non-kerja untuk tanggal Input Kunjungan = Sabtu, Minggu, libur nasional, dan cuti bersama.
 // Sumber: SKB 3 Menteri 2026 (No. 1497/2/5 Tahun 2025) dan 2027 (No. 1205/3/2 Tahun 2026), setneg.go.id.
@@ -6009,9 +6070,43 @@ try{const _d=JSON.parse(localStorage.getItem(MASTER_KEY)||'null');if(_d&&_d.prom
 try{ensureStudentNumbers()}catch(e){console.error(e)}
 applyLibraryLogo();
 bindMasterEvents();
-renderCatalogPage();
-(async()=>{['status','className','staffName','purpose'].forEach(enableComboSearch);await openDB();populateSelects();resetForm();bindFilters();await loadData();renderMasterData();await syncSharedState(true);await loadData();renderMasterData();if(SHARED_API){sharedSyncTimer=setInterval(pollSharedState,/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)?5000:20000)}renderPromoPanel();await autoPromoteIfDue();setInterval(autoPromoteIfDue,3600000)})();
-if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=110',{updateViaCache:'none'}).catch(()=>{});}
+setTimeout(()=>{try{renderCatalogPage()}catch(e){}},0);
+window.sbOnLoginSuccess=async()=>{
+  if(!SHARED_API)return;
+  const updated=await syncSharedState(true);
+  if(updated)await refreshSharedUI();
+};
+(async()=>{
+  ['status','className','staffName','purpose'].forEach(enableComboSearch);
+  await openDB();
+  populateSelects();
+  resetForm();
+  bindFilters();
+  await loadData();
+  renderMasterData();
+  renderPromoPanel();
+  if(SHARED_API){
+    if(!document.documentElement.classList.contains('sb-locked')){
+      syncSharedState(true).then(updated=>{if(updated)refreshSharedUI()});
+    }
+    const startSyncTimer=()=>{
+      clearInterval(sharedSyncTimer);
+      const ms=document.visibilityState==='visible'?2000:10000;
+      sharedSyncTimer=setInterval(()=>pollSharedState(false),ms);
+    };
+    startSyncTimer();
+    document.addEventListener('visibilitychange',()=>{
+      startSyncTimer();
+      if(document.visibilityState==='visible')pollSharedState(false);
+    });
+    window.addEventListener('focus',()=>pollSharedState(false));
+    window.addEventListener('pageshow',()=>pollSharedState(false));
+    window.addEventListener('online',()=>pollSharedState(false));
+  }
+  await autoPromoteIfDue();
+  setInterval(autoPromoteIfDue,3600000);
+})();
+if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=192',{updateViaCache:'none'}).catch(()=>{});}
 </script>
 
 <script>
