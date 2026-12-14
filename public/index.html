@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#166534" />
 <link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png" />
@@ -3340,8 +3341,31 @@ async function syncSharedState(initial=false){
   }
   sharedReady=true;return false;
 }
-async function pollSharedState(){if(!SHARED_API||sharedBusy||restoreBusy)return;if(!sharedReady){await syncSharedState(true);if(sharedReady)await refreshSharedUI();return}if(sharedDirty||sharedForce){await flushSharedState(sharedForce);return}try{const hr=await fetch('./api/health',{cache:'no-store'});if(hr.ok){const hj=await hr.json();if(hj&&hj.ok&&sharedRevision!==null&&Number(hj.revision)===Number(sharedRevision))return}}catch(e){}
-const state=await fetchSharedState();if(!state||sharedBusy||restoreBusy||sharedDirty)return;const h=sharedHash(state);if(h&&h!==lastSharedHash){await replaceLocalFromShared(state);lastSharedHash=h;setSharedRevision(state.revision||0);populateSelects();populateStudentNames();populateStaffNames();renderMasterData();renderCatalogPage();await loadData();updateBackupSummary();showToast('Data dari browser lain berhasil disinkronkan.','success')}}
+let sharedPolling=false;
+async function pollSharedState(){
+  if(!SHARED_API||sharedBusy||restoreBusy||sharedPolling||document.visibilityState==='hidden')return;
+  sharedPolling=true;
+  try{
+    if(!sharedReady){await syncSharedState(true);if(sharedReady)await refreshSharedUI();return}
+    if(sharedDirty||sharedForce){await flushSharedState(sharedForce);return}
+    // Pemeriksaan revisi ringan; isi data hanya diunduh jika ada perubahan dari perangkat lain.
+    const hr=await fetch('./api/health',{cache:'no-store'});
+    if(!hr.ok)return;
+    const hj=await hr.json();
+    if(!hj||!hj.ok||sharedRevision===null||Number(hj.revision)===Number(sharedRevision))return;
+    const state=await fetchSharedState();
+    if(!state||sharedBusy||restoreBusy||sharedDirty)return;
+    const h=sharedHash(state);
+    if(h&&h!==lastSharedHash){
+      await replaceLocalFromShared(state);
+      lastSharedHash=h;setSharedRevision(state.revision||0);
+      populateSelects();populateStudentNames();populateStaffNames();
+      renderMasterData();renderCatalogPage();await loadData();updateBackupSummary();
+      showToast('Data terbaru dari perangkat lain berhasil disinkronkan.','success');
+    }
+  }catch(e){console.warn('Pemeriksaan sinkronisasi lintas perangkat:',e)}
+  finally{sharedPolling=false}
+}
 function todayISO(){const d=new Date();const z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`}
 // v147: hari non-kerja untuk tanggal Input Kunjungan = Sabtu, Minggu, libur nasional, dan cuti bersama.
 // Sumber: SKB 3 Menteri 2026 (No. 1497/2/5 Tahun 2025) dan 2027 (No. 1205/3/2 Tahun 2026), setneg.go.id.
@@ -6010,8 +6034,17 @@ try{ensureStudentNumbers()}catch(e){console.error(e)}
 applyLibraryLogo();
 bindMasterEvents();
 renderCatalogPage();
-(async()=>{['status','className','staffName','purpose'].forEach(enableComboSearch);await openDB();populateSelects();resetForm();bindFilters();await loadData();renderMasterData();await syncSharedState(true);await loadData();renderMasterData();if(SHARED_API){sharedSyncTimer=setInterval(pollSharedState,/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)?5000:20000)}renderPromoPanel();await autoPromoteIfDue();setInterval(autoPromoteIfDue,3600000)})();
-if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=110',{updateViaCache:'none'}).catch(()=>{});}
+(async()=>{['status','className','staffName','purpose'].forEach(enableComboSearch);await openDB();populateSelects();resetForm();bindFilters();await loadData();renderMasterData();renderPromoPanel();
+  // Tampilkan data lokal lebih dahulu; sinkronisasi server berjalan setelah tampilan awal siap.
+  const startBackgroundSync=()=>{(async()=>{try{await syncSharedState(true);if(sharedReady)await refreshSharedUI()}catch(e){console.warn('Sinkronisasi awal berjalan di latar belakang:',e)}if(SHARED_API){sharedSyncTimer=setInterval(pollSharedState,2000)}})()};
+  if('requestIdleCallback' in window)requestIdleCallback(startBackgroundSync,{timeout:1200});else setTimeout(startBackgroundSync,0);
+  // Sinkronisasi lintas perangkat hampir real-time: cek revisi server setiap 2 detik.
+  // Saat tab kembali aktif/koneksi pulih, periksa langsung tanpa menunggu interval berikutnya.
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pollSharedState()});
+  window.addEventListener('focus',()=>pollSharedState());
+  window.addEventListener('online',()=>pollSharedState());
+  autoPromoteIfDue();setInterval(autoPromoteIfDue,3600000)})();
+if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=111',{updateViaCache:'none'}).catch(()=>{});}
 </script>
 
 <script>
