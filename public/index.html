@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Senang Baca" />
-<title>Perpustakaan Senang Baca — SDN Rorotan 01 v189</title>
+<title>Perpustakaan Senang Baca — SDN Rorotan 01 v191</title>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -3393,7 +3393,8 @@ function getPrimarySelectedStudentNames(){
   if(stored.length){
     const cls=document.getElementById('className').value;
     const roster=[...new Set((STUDENTS[cls]||[]).map(n=>studentDisplayName(n)).filter(Boolean))];
-    const ordered=roster.filter(n=>stored.includes(n));
+    // v190: urutan pengunjung mengikuti URUTAN PEMILIHAN (murid yang dipilih pertama = nomor 1, kedua = nomor 2, dst).
+    const ordered=stored.filter(n=>roster.includes(n));
     if(ordered.length)return ordered;
   }
   return [...document.querySelectorAll('#studentChecklistItems input[type="checkbox"]:checked')].map(x=>x.value);
@@ -3425,11 +3426,23 @@ function getExtraStudentSelections(){
   extraClassRows().forEach(row=>{
     const cls=row.querySelector('select').value, blk=extraBlockOf(row);
     if(!cls||!blk||!blk._sel)return;
-    extraRoster(cls).forEach(name=>{if(blk._sel.has(name))out.push({cls,name});});
+    {const rs=new Set(extraRoster(cls));[...blk._sel].forEach(name=>{if(rs.has(name))out.push({cls,name});});}
   });
   return out;
 }
-function getSelectedStudentNames(){return [...getPrimarySelectedStudentNames(),...getExtraStudentSelections().map(x=>x.name)];}
+// v191: urutan pengunjung = URUTAN MURID DIPILIH / DI-SCAN, juga bila murid berasal dari kelas yang berbeda
+// (murid pertama = nomor 1, kedua = nomor 2, dst). Nomor urut dicatat saat murid pertama kali muncul di form.
+const _pickSeq=new Map();let _pickN=0;
+function orderedStudentSelections(){
+  const prim=document.getElementById('className').value;
+  const base=[...getPrimarySelectedStudentNames().map(name=>({cls:prim,name})),...getExtraStudentSelections()];
+  const key=x=>x.cls+'\u0001'+x.name;
+  const live=new Set(base.map(key));
+  for(const k of [..._pickSeq.keys()])if(!live.has(k))_pickSeq.delete(k);
+  base.forEach(x=>{const k=key(x);if(!_pickSeq.has(k))_pickSeq.set(k,++_pickN)});
+  return base.map((x,i)=>({x,i})).sort((a,b)=>(_pickSeq.get(key(a.x))-_pickSeq.get(key(b.x)))||(a.i-b.i)).map(o=>o.x);
+}
+function getSelectedStudentNames(){return orderedStudentSelections().map(x=>x.name);}
 function extraClassOptionsHtml(row){
   const cur=row.querySelector('select').value;
   const taken=new Set([document.getElementById('className').value,...extraClassRows().filter(r=>r!==row).map(r=>r.querySelector('select').value)].filter(Boolean));
@@ -3590,6 +3603,7 @@ function populateStudentNames(selectedNames=[]){
         if(c.checked) selected.add(c.value);
         else selected.delete(c.value);
         syncAll();
+        try{orderedStudentSelections()}catch(e){}
       });
     });
     syncAll();
@@ -3717,6 +3731,7 @@ refreshReadingBookUI();
 function refreshReadingBookUI(){
   const list=document.getElementById('bookList'), add=document.getElementById('addBookBtn'), hint=document.getElementById('bookVisitorHint');
   if(!list||!add||!hint)return;
+  try{if(document.getElementById('status').value==='Murid')orderedStudentSelections()}catch(e){}
   const purposeNow=document.getElementById('purpose').value;const verb=bookVerb(purposeNow);const isReading=isPerVisitorBookPurpose(purposeNow);
   if(!isReading||APP.editing){hint.style.display='none';hint.textContent='';return;}
   const status=document.getElementById('status').value;
@@ -3782,21 +3797,21 @@ function addBookInput(value={}){
 }
 function resetForm(){APP.editing=null;document.getElementById('editId').value='';document.getElementById('visitForm').reset();APP.editingDate=null;document.getElementById('date').value=autoDate();document.getElementById('time').value=nowTime();document.getElementById('className').disabled=false;document.getElementById('studentName').innerHTML='<option value="">Pilih nama murid</option>';document.getElementById('studentName').disabled=true;document.getElementById('studentName').required=false;document.getElementById('studentChecklist').classList.remove('show');document.getElementById('studentChecklistItems').innerHTML='';document.getElementById('studentSearch').value='';document.getElementById('studentAutocomplete').style.display='none';document.getElementById('selectedStudentNames').innerHTML='';document.getElementById('selectAllStudents').disabled=true;document.getElementById('studentChecklistCount').textContent='';document.getElementById('staffName').innerHTML='<option value="">Pilih nama pengunjung</option>';document.getElementById('staffName').classList.remove('show');document.getElementById('staffName').disabled=true;document.getElementById('name').style.display='none';document.getElementById('name').required=false;document.getElementById('staffName').required=false;document.getElementById('nameHelper').textContent='Pilih status pengunjung terlebih dahulu.';document.getElementById('bookField').classList.remove('show');document.getElementById('otherField').classList.remove('show');document.getElementById('bookList').innerHTML='';document.getElementById('addBookBtn').style.display='none';document.getElementById('formTitle').textContent='Input Data Kunjungan';clearExtraClasses();updateExtraClassUI();comboSyncAll();updateDateHelp()}
 function setForm(v){APP.editing=v.id;APP.editingDate=v.date;document.getElementById('editId').value=v.id;document.getElementById('status').value=v.status;document.getElementById('className').value=v.className;document.getElementById('staffName').dataset.selected=['Kepala Sekolah','Guru','Tenaga Kependidikan'].includes(v.status)?v.name:'';syncClassForStatus();if(v.status==='Murid'){document.getElementById('name').value='';populateStudentNames([v.name]);}else if(v.status==='Masyarakat'){document.getElementById('name').value=v.name;document.getElementById('staffName').value=''}else{document.getElementById('name').value='';document.getElementById('staffName').value=v.name;populateStudentNames([])}document.getElementById('date').value=v.date;document.getElementById('time').value=v.time;document.getElementById('purpose').value=v.purpose;document.getElementById('otherPurpose').value=v.otherPurpose||'';document.getElementById('note').value=v.note||'';renderBookFields((v.bookDetails&&v.bookDetails.length?v.bookDetails:(v.books||[])).map(x=>typeof x==='string'?{title:x}:x));document.getElementById('formTitle').textContent='Edit Data Kunjungan';comboSyncAll();go('input');window.scrollTo({top:0,behavior:'smooth'})}
-function getFormData(){const purpose=document.getElementById('purpose').value;const rows=[...document.querySelectorAll('#bookList .book-item')];const bookDetails=rows.map(row=>({title:row.querySelector('.book-input')?.value.trim()||''})).filter(b=>b.title);const books=bookDetails.map(b=>b.title);const status=document.getElementById('status').value;let names=[];if(status==='Murid')names=getSelectedStudentNames();else if(status==='Masyarakat'){const nm=document.getElementById('name').value.trim();if(nm)names=[nm]}else{const nm=document.getElementById('staffName').value.trim();if(nm)names=[nm]}const classes=status==='Murid'?[...getPrimarySelectedStudentNames().map(()=>document.getElementById('className').value),...getExtraStudentSelections().map(x=>x.cls)]:names.map(()=>document.getElementById('className').value);return {names,classes,name:names[0]||'',status,className:document.getElementById('className').value,date:document.getElementById('date').value,time:document.getElementById('time').value,purpose,books,bookDetails,otherPurpose:document.getElementById('otherPurpose').value.trim(),note:document.getElementById('note').value.trim(),updatedAt:new Date().toISOString()}}
+function getFormData(){const purpose=document.getElementById('purpose').value;const rows=[...document.querySelectorAll('#bookList .book-item')];const bookDetails=rows.map(row=>({title:row.querySelector('.book-input')?.value.trim()||''})).filter(b=>b.title);const books=bookDetails.map(b=>b.title);const status=document.getElementById('status').value;let names=[];if(status==='Murid')names=getSelectedStudentNames();else if(status==='Masyarakat'){const nm=document.getElementById('name').value.trim();if(nm)names=[nm]}else{const nm=document.getElementById('staffName').value.trim();if(nm)names=[nm]}const classes=status==='Murid'?orderedStudentSelections().map(x=>x.cls):names.map(()=>document.getElementById('className').value);return {names,classes,name:names[0]||'',status,className:document.getElementById('className').value,date:document.getElementById('date').value,time:document.getElementById('time').value,purpose,books,bookDetails,otherPurpose:document.getElementById('otherPurpose').value.trim(),note:document.getElementById('note').value.trim(),updatedAt:new Date().toISOString()}}
 function normalize(v){const books=Array.isArray(v.books)?v.books:[];let bookDetails=Array.isArray(v.bookDetails)?v.bookDetails:[];if(!bookDetails.length&&books.length)bookDetails=books.map(title=>{const b=findBookByTitle(title);return {title,classification:b.classification||'',subject:b.subject||''}});return {...v,books,bookDetails}}
 function passesFilters(v, type){if(type==='data'){const s=document.getElementById('fSearch').value.trim().toLowerCase();if(s&&!v.name.toLowerCase().includes(s))return false;const dt=document.getElementById('fDate').value;if(dt&&v.date!==dt)return false;const mo=document.getElementById('fMonth').value;if(mo&&Number(v.date.slice(5,7))!==Number(mo))return false;const yr=document.getElementById('fYear').value;if(yr&&Number(v.date.slice(0,4))!==Number(yr))return false;const c=document.getElementById('fClass').value;if(c&&v.className!==c)return false;const st=document.getElementById('fStatus').value;if(st&&v.status!==st)return false;const p=document.getElementById('fPurpose').value;if(p&&v.purpose!==p)return false;return true}
   if(type==='report'||type==='stats'){const prefix=type==='report'?'r':'s';const start=document.getElementById(prefix+'Start')?.value;const end=document.getElementById(prefix+'End')?.value;const exact=document.getElementById('rDate')?.value;if(prefix==='r'&&exact&&v.date!==exact)return false;if(start&&v.date<start)return false;if(end&&v.date>end)return false;const mo=document.getElementById(prefix+'Month').value;if(mo&&Number(v.date.slice(5,7))!==Number(mo))return false;const yr=document.getElementById(prefix+'Year').value;if(yr&&Number(v.date.slice(0,4))!==Number(yr))return false;const wk=prefix==='r'?document.getElementById('rWeek')?.value:'';if(wk&&weeklyKey(v.date)!==wk)return false;const c=document.getElementById(prefix+'Class').value;if(c&&v.className!==c)return false;const st=document.getElementById(prefix+'Status').value;if(st&&v.status!==st)return false;const p=document.getElementById(prefix+'Purpose').value;if(p&&v.purpose!==p)return false;return true}
 }
-function filtered(type){return APP.data.filter(v=>passesFilters(v,type)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))}
+function filtered(type){return APP.data.filter(v=>passesFilters(v,type)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)||((Number(a.id)||0)-(Number(b.id)||0)))}
 function purposeLabel(v){return v.purpose==='Lainnya'?(v.otherPurpose?`Lainnya: ${v.otherPurpose}`:'Lainnya'):v.purpose}
 function classCounts(data){const map=Object.fromEntries(CLASSES.map(c=>[c,0]));const noClass=data.filter(v=>!CLASSES.includes(v.className));noClass.forEach(v=>map[v.className]=(map[v.className]||0)+1);data.forEach(v=>{if(CLASSES.includes(v.className))map[v.className]++});return map}
 function genericCounts(data, key, labels){return Object.fromEntries(labels.map(l=>[l,data.filter(v=>v[key]===l).length]))}
 function pct(n,total){return total?((n/total)*100).toFixed(1)+'%':'0.0%'}
-function dashboardSort(data){return [...data].sort((a,b)=>{const ad=String(a.date||'')+' '+String(a.time||'');const bd=String(b.date||'')+' '+String(b.time||'');return bd.localeCompare(ad)})}
+function dashboardSort(data){return [...data].sort((a,b)=>{const ad=String(a.date||'')+' '+String(a.time||'');const bd=String(b.date||'')+' '+String(b.time||'');return bd.localeCompare(ad)||((Number(a.id)||0)-(Number(b.id)||0))})}
 function dashboardRows(data,withPurpose=false){return data.map((v,i)=>{const books=(v.books||[]).filter(Boolean).join(', ')||'-';return withPurpose?`<tr><td>${i+1}</td><td>${fmtDate(v.date)}</td><td>${escapeHtml(v.time||'-')}</td><td><b>${escapeHtml(v.name||'-')}</b></td><td>${escapeHtml(v.className||'-')}</td><td>${escapeHtml(purposeLabel(v))}</td><td>${escapeHtml(books)}</td></tr>`:`<tr><td>${i+1}</td><td>${fmtDate(v.date)}</td><td>${escapeHtml(v.time||'-')}</td><td><b>${escapeHtml(v.name||'-')}</b></td><td>${escapeHtml(v.className||'-')}</td><td>${escapeHtml(books)}</td></tr>`}).join('')}
 function renderDashboardTable(bodyId,totalId,data,withPurpose=false){const body=document.getElementById(bodyId),total=document.getElementById(totalId);if(total)total.textContent=`${data.length} data`;if(!body)return;if(!data.length){body.innerHTML=`<tr><td colspan="${withPurpose?7:6}" class="dashboard-empty">Belum ada data yang diinput oleh petugas.</td></tr>`;return}body.innerHTML=dashboardRows(data,withPurpose)}
 function updateDashboard(){const now=new Date();const monthKey=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;const monthData=APP.data.filter(v=>String(v.date||'').startsWith(monthKey));const today=APP.data.filter(v=>v.date===todayISO());const studentVisits=APP.data.filter(v=>v.status==='Murid');const uniqueStudents=new Set(studentVisits.map(v=>String(v.name||'').trim().toLowerCase()).filter(Boolean));const pc=genericCounts(APP.data,'purpose',PURPOSES);document.getElementById('todayCount').textContent=today.length;document.getElementById('monthCount').textContent=monthData.length;document.getElementById('totalCount').textContent=APP.data.length;document.getElementById('studentCount').textContent=uniqueStudents.size;document.getElementById('readingCount').textContent=pc['Membaca Buku']||0;document.getElementById('borrowCount').textContent=pc['Meminjam Buku']||0;document.getElementById('returnCount').textContent=pc['Mengembalikan Buku']||0;document.getElementById('activeClasses').textContent=new Set(APP.data.filter(v=>CLASSES.includes(v.className)).map(v=>v.className)).size;const sorted=dashboardSort(APP.data);renderDashboardTable('dashboardStudentsBody','dashboardStudentTotal',sorted.filter(v=>v.status==='Murid'),true);renderDashboardTable('dashboardReadingBody','dashboardReadingTotal',sorted.filter(v=>v.purpose==='Membaca Buku'),false);renderDashboardTable('dashboardBorrowBody','dashboardBorrowTotal',sorted.filter(v=>v.purpose==='Meminjam Buku'),false);renderDashboardTable('dashboardReturnBody','dashboardReturnTotal',sorted.filter(v=>v.purpose==='Mengembalikan Buku'),false)}
-function renderRecent(){const box=document.getElementById('recentBox');const arr=[...APP.data].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).slice(0,6);if(!arr.length){box.innerHTML='<div class="empty"><span class="big">📖</span>Belum ada data kunjungan.</div>';return}box.innerHTML=arr.map(v=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eef2f7"><div><b>${escapeHtml(v.name)}</b><div class="muted">${fmtDate(v.date)} • ${escapeHtml(v.time)} • ${escapeHtml(v.className)}</div></div><span class="pill">${escapeHtml(v.purpose)}</span></div>`).join('')}
+function renderRecent(){const box=document.getElementById('recentBox');const arr=[...APP.data].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)||((Number(a.id)||0)-(Number(b.id)||0))).slice(0,6);if(!arr.length){box.innerHTML='<div class="empty"><span class="big">📖</span>Belum ada data kunjungan.</div>';return}box.innerHTML=arr.map(v=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eef2f7"><div><b>${escapeHtml(v.name)}</b><div class="muted">${fmtDate(v.date)} • ${escapeHtml(v.time)} • ${escapeHtml(v.className)}</div></div><span class="pill">${escapeHtml(v.purpose)}</span></div>`).join('')}
 function chartTopTitle(){const p=(document.getElementById('sPurpose')?.value||'').trim();return p?`DATA KUNJUNGAN ${p.toUpperCase()}`:'DATA KUNJUNGAN'}
 // Bulan/tahun otomatis mengikuti pilihan waktu pada filter Statistik Grafik
 // (sStart/sEnd/sMonth/sYear), sama seperti pada tabel laporan Rekapitulasi.
@@ -5996,7 +6011,7 @@ applyLibraryLogo();
 bindMasterEvents();
 renderCatalogPage();
 (async()=>{['status','className','staffName','purpose'].forEach(enableComboSearch);await openDB();populateSelects();resetForm();bindFilters();await loadData();renderMasterData();await syncSharedState(true);await loadData();renderMasterData();if(SHARED_API){sharedSyncTimer=setInterval(pollSharedState,/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)?5000:20000)}renderPromoPanel();await autoPromoteIfDue();setInterval(autoPromoteIfDue,3600000)})();
-if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=108',{updateViaCache:'none'}).catch(()=>{});}
+if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js?v=110',{updateViaCache:'none'}).catch(()=>{});}
 </script>
 
 <script>
