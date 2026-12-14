@@ -22,3 +22,11 @@ Setiap kali file di GitHub diubah, Cloudflare otomatis deploy ulang. Data di D1 
 
 ## Ganti username / kata sandi (opsional)
 Workers > senangbaca > Settings > Variables and secrets > tambah `APP_USERNAME` dan `APP_PASSWORD`, lalu deploy ulang.
+
+## Pasang di PC / Laptop
+Buka alamat aplikasi di Google Chrome atau Microsoft Edge, login, lalu klik tombol **💻 Pasang di PC/Laptop** di menu samping
+(atau ikon "Pasang" di kolom alamat). Aplikasi akan punya ikon sendiri di Desktop / menu Start dan terbuka seperti program biasa.
+
+## Hapus banyak data kunjungan
+Menu Data Kunjungan: centang data yang ingin dihapus (atau centang kotak di judul kolom untuk satu halaman, atau
+"Pilih semua hasil filter"), lalu klik **Hapus Terpilih**.
