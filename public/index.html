@@ -2525,6 +2525,7 @@ const QR_TARGET_MODULES=29;                      // target: QR versi 3 (29 x 29 
 const FIELD_X=475, FIELD_MAX_W=313;               // awal & lebar maksimum isian
 const FIELD_BASE={nama:307,no:343,jk:380,jabatan:416};        // garis dasar teks di atas garis titik-titik
 const TEXT_COLOR='#0c3767';
+const CARD_SCHOOL_NAME='SDN Rorotan 01';           // kartu murid: baris keempat = Sekolah (kelas tetap tersimpan di Data Murid)
 const GENDER_KEY='senangBacaGenderKartuV1';
 
 // ---------- Nomor anggota ----------
@@ -2657,7 +2658,7 @@ function drawBarcodeBox(ctx,text,sx,sy){
   ctx.restore();
 }
 async function renderCard(person,dpi){
-  const stu=!!person.kelas;   // murid: template kartu murid, baris keempat = Kelas (contoh 4B, tanpa kata "Murid")
+  const stu=!!person.kelas;   // murid: template kartu murid, baris keempat = Sekolah (SDN Rorotan 01)
   const img=await loadTemplate(stu?STUDENT_TEMPLATE_SRC:undefined);
   const W=dpi?Math.round(8.6/2.54*dpi):CARD_W, H=dpi?Math.round(5.4/2.54*dpi):CARD_H;
   const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
@@ -2668,7 +2669,7 @@ async function renderCard(person,dpi){
   // --- teks isian ---
   ctx.save();ctx.scale(sx,sy);
   ctx.fillStyle=TEXT_COLOR;ctx.textBaseline='alphabetic';ctx.textAlign='left';
-  const rows=[['nama',person.name],['no',person.no],['jk',person.gender],stu?['jabatan',String(person.kelas)]:['jabatan',person.status||'']];
+  const rows=[['nama',person.name],['no',person.no],['jk',person.gender],stu?['jabatan',CARD_SCHOOL_NAME]:['jabatan',person.status||'']];
   rows.forEach(([k,txt])=>{
     fitText(ctx,txt,FIELD_MAX_W,23,11);
     ctx.fillText(txt,FIELD_X,FIELD_BASE[k]);
