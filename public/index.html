@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Senang Baca" />
-<title>Perpustakaan Senang Baca — SDN Rorotan 01 v191</title>
+<title>Perpustakaan Senang Baca — SDN Rorotan 01 v194</title>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -3071,6 +3071,7 @@ const STATUSES=['Kepala Sekolah','Guru','Tenaga Kependidikan','Murid','Masyaraka
 const PURPOSES=['Membaca Buku','Meminjam Buku','Mengembalikan Buku','Belajar Kelompok','Mencari Informasi','Mengikuti Kegiatan Perpustakaan','Lainnya'];
 const MONTHS=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 const BOOKS=[];
+let ACC_NEXT=0;   // v194: nomor induk berikutnya yang belum pernah dipakai (permanen, tidak dipakai ulang walau buku dihapus)
 const ITEMS=[];
 
 const STUDENTS={
@@ -3275,7 +3276,7 @@ function getAll(){return new Promise((resolve,reject)=>{const r=tx().getAll();r.
 function addVisit(v){return new Promise((resolve,reject)=>{const r=tx('readwrite').add(v);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function updateVisit(v){return new Promise((resolve,reject)=>{const r=tx('readwrite').put(v);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function deleteVisit(id){return new Promise((resolve,reject)=>{const r=tx('readwrite').delete(id);r.onsuccess=()=>resolve();r.onerror=()=>reject(r.error)})}
-function sharedMasterPayload(){return {classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',promo:promoForSave()}}
+function sharedMasterPayload(){return {classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',accNext:ACC_NEXT,promo:promoForSave()}}
 function sharedHash(state){try{return JSON.stringify(state)}catch(e){return ''}}
 async function fetchSharedState(){if(!SHARED_API)return null;try{const r=await fetch(SHARED_API,{cache:'no-store'});if(r.status===401){location.reload();return null}if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){console.warn('Sinkronisasi server tidak tersedia:',e.message);return null}}
 function stableKey(v){return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,kk)=>(o[kk]=x[kk],o),{}):x)}
@@ -3321,7 +3322,7 @@ function pushSharedBg(){
   return Promise.resolve(true);
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&_pushBgTimer){clearTimeout(_pushBgTimer);_pushBgTimer=null;pushSharedState().catch(()=>{})}});
-async function replaceLocalFromShared(state){if(!state)return;await replaceAllVisits((Array.isArray(state.visits)?state.visits:[]).map(normalize));const m=state.master;if(m&&Array.isArray(m.classes)){CLASSES.splice(0,CLASSES.length,...uniqueClean(m.classes));for(const k of Object.keys(STUDENTS))delete STUDENTS[k];if(m.students&&typeof m.students==='object')Object.assign(STUDENTS,normalizeStudentsMap(m.students));BOOKS.splice(0,BOOKS.length,...(Array.isArray(m.books)?m.books.map(normalizeBookRecord).filter(b=>b.title):[]));Object.assign(PEOPLE,{...PEOPLE,...(m.people||{})});ITEMS.splice(0,ITEMS.length,...(Array.isArray(m.items)?m.items.map(normalizeItemRecord).filter(b=>b.name):[]));if(m.signatures&&typeof m.signatures==='object')MASTER.signatures={...DEFAULT_SIGNATURES,...m.signatures};if(typeof m.logo==='string')MASTER.logo=m.logo;setPromo(m.promo);try{ensureStudentNumbers()}catch(e){}try{localStorage.setItem(MASTER_KEY,JSON.stringify(sharedMasterPayload()))}catch(e){console.warn('localStorage penuh, data tetap aman di server:',e)}}}
+async function replaceLocalFromShared(state){if(!state)return;await replaceAllVisits((Array.isArray(state.visits)?state.visits:[]).map(normalize));const m=state.master;if(m&&Array.isArray(m.classes)){CLASSES.splice(0,CLASSES.length,...uniqueClean(m.classes));for(const k of Object.keys(STUDENTS))delete STUDENTS[k];if(m.students&&typeof m.students==='object')Object.assign(STUDENTS,normalizeStudentsMap(m.students));BOOKS.splice(0,BOOKS.length,...(Array.isArray(m.books)?m.books.map(normalizeBookRecord).filter(b=>b.title):[]));ACC_NEXT=Number(m.accNext)||0;try{ensureBookAccessions()}catch(e){console.error(e)}Object.assign(PEOPLE,{...PEOPLE,...(m.people||{})});ITEMS.splice(0,ITEMS.length,...(Array.isArray(m.items)?m.items.map(normalizeItemRecord).filter(b=>b.name):[]));if(m.signatures&&typeof m.signatures==='object')MASTER.signatures={...DEFAULT_SIGNATURES,...m.signatures};if(typeof m.logo==='string')MASTER.logo=m.logo;setPromo(m.promo);try{ensureStudentNumbers()}catch(e){}try{localStorage.setItem(MASTER_KEY,JSON.stringify(sharedMasterPayload()))}catch(e){console.warn('localStorage penuh, data tetap aman di server:',e)}}}
 async function syncSharedState(initial=false){
   if(!SHARED_API){return false}
   const state=await fetchSharedState();if(!state)return false;
@@ -3654,9 +3655,9 @@ function syncClassForStatus(){
   nameInput.required=status==='Masyarakat';
   studentSelect.required=false;
   staffSelect.required=!isStudent && status!=='Masyarakat' && !!status;
-  if(status==='Kepala Sekolah'||status==='Tenaga Kependidikan'||status==='Masyarakat'){ sel.value='Tidak Ada Kelas';sel.disabled=true; }
+  if(status==='Kepala Sekolah'||status==='Guru'||status==='Tenaga Kependidikan'||status==='Masyarakat'){ sel.value='Tidak Ada Kelas';sel.disabled=true; }
   else { sel.disabled=false; if(sel.value==='Tidak Ada Kelas')sel.value=''; }
-  if(status==='Guru') helper.textContent='Pilih nama guru dari data master. Kelas tetap dapat dipilih.';
+  if(status==='Guru') helper.textContent='Pilih nama guru dari data master. Kolom Kelas tidak perlu diisi untuk guru.';
   else if(status==='Kepala Sekolah') helper.textContent='Pilih nama Kepala Sekolah dari data master.';
   else if(status==='Tenaga Kependidikan') helper.textContent='Pilih nama Tenaga Kependidikan dari data master.';
   else if(status==='Murid') helper.textContent='Ceklis satu atau beberapa nama murid. Gunakan “Pilih Semua” untuk memilih seluruh murid di kelas.';
@@ -4476,7 +4477,7 @@ function applyMasterState(){
   const seed=BOOKS.map(normalizeBookRecord);
   const saved=localStorage.getItem(MASTER_KEY) || localStorage.getItem('senangBacaMasterDataV1');
   if(saved){try{const d=JSON.parse(saved);if(Array.isArray(d.classes)&&d.classes.length)MASTER.classes=d.classes;if(d.students&&typeof d.students==='object')MASTER.students=d.students;if(Array.isArray(d.books)&&d.books.length){MASTER.books=d.books.map(b=>{const old=normalizeBookRecord(b);const src=seed.find(x=>x.title.toLowerCase()===old.title.toLowerCase() && (!old.classification||x.classification===old.classification));const fb=(k,...alts)=>([k,...alts].some(x=>b&&Object.prototype.hasOwnProperty.call(b,x))?old[k]:(src?src[k]:old[k]));/* v180: data tersimpan (termasuk kolom yang sengaja dikosongkan) selalu dipakai; data bawaan hanya mengisi kolom yang memang belum pernah tersimpan */return normalizeBookRecord({...src,...b,...old,author:fb('author','pengarang'),volume:fb('volume','jilid'),quantity:fb('quantity','jumlah'),place:fb('place','tempat','tempat terbit'),publisher:fb('publisher','penerbit'),year:fb('year','tahun','tahun terbit'),isbn:fb('isbn'),physical:fb('physical','deskripsi fisik'),classification:fb('classification','nomor klasifikasi','kode klasifikasi')})}).filter(x=>x.title)}if(d.people&&typeof d.people==='object')MASTER.people={...PEOPLE,...d.people};if(Array.isArray(d.items))MASTER.items=d.items.map(normalizeItemRecord).filter(x=>x.name);if(d.signatures&&typeof d.signatures==='object')MASTER.signatures={...DEFAULT_SIGNATURES,...d.signatures};if(typeof d.logo==='string')MASTER.logo=d.logo;}catch(e){console.warn('Master data invalid',e)}}
-  CLASSES.splice(0,CLASSES.length,...MASTER.classes); Object.keys(STUDENTS).forEach(k=>delete STUDENTS[k]); Object.assign(STUDENTS,normalizeStudentsMap(MASTER.students)); BOOKS.splice(0,BOOKS.length,...MASTER.books.map(normalizeBookRecord).filter(b=>b.title)); Object.assign(PEOPLE,{...PEOPLE,...MASTER.people}); ITEMS.splice(0,ITEMS.length,...MASTER.items.map(normalizeItemRecord).filter(b=>b.name));
+  CLASSES.splice(0,CLASSES.length,...MASTER.classes); Object.keys(STUDENTS).forEach(k=>delete STUDENTS[k]); Object.assign(STUDENTS,normalizeStudentsMap(MASTER.students)); BOOKS.splice(0,BOOKS.length,...MASTER.books.map(normalizeBookRecord).filter(b=>b.title)); try{const _sd=JSON.parse(saved||'null');ACC_NEXT=Number(_sd&&_sd.accNext)||0}catch(e){ACC_NEXT=0} try{ensureBookAccessions()}catch(e){console.error(e)} Object.assign(PEOPLE,{...PEOPLE,...MASTER.people}); ITEMS.splice(0,ITEMS.length,...MASTER.items.map(normalizeItemRecord).filter(b=>b.name));
 }
 // ===== v180: PERUBAHAN NAMA ANGGOTA / JUDUL BUKU OTOMATIS TERBAWA KE RIWAYAT =====
 // Kunjungan menyimpan nama dan judul buku sebagai teks. Bila nama murid/pegawai atau judul/klasifikasi buku diubah di Data Master,
@@ -4526,8 +4527,9 @@ function renameBookInVisits(oldRec,newRec){
   },'Data buku diperbarui');
 }
 function saveMasterState(){
+  try{ensureBookAccessions()}catch(e){console.error(e)}
   try{
-    localStorage.setItem(MASTER_KEY,JSON.stringify({classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',promo:promoForSave()}));
+    localStorage.setItem(MASTER_KEY,JSON.stringify({classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',accNext:ACC_NEXT,promo:promoForSave()}));
   }catch(e){
     console.error('Gagal menyimpan data master:',e);
     showToast('Penyimpanan browser penuh, data dikirim langsung ke server agar tetap aman.','error');
@@ -5044,7 +5046,7 @@ async function downloadStudentExcel(template=false){
 }
 const BOOK_FIELDS=['no','title','author','volume','quantity','place','publisher','year','classification','isbn','physical'];
 const BOOK_HEADERS=['No','Judul Buku','Pengarang','Jilid','Jumlah','Tempat Terbit','Penerbit','Tahun Terbit','Nomor Klasifikasi','ISBN','Deskripsi Fisik'];
-function normalizeBookRecord(b={}){return {title:String(b.title||b['judul buku']||'').trim(),author:String(b.author||b.pengarang||'').trim(),volume:String(b.volume||b.jilid||'').trim(),quantity:String(b.quantity||b.jumlah||'').trim(),place:String(b.place||b.tempat||b['tempat terbit']||'').trim(),publisher:String(b.publisher||b.penerbit||'').trim(),year:String(b.year||b.tahun||b['tahun terbit']||'').trim(),classification:String(b.classification||b['nomor klasifikasi']||b['kode klasifikasi']||'').trim(),isbn:String(b.isbn||'').trim(),physical:String(b.physical||b['deskripsi fisik']||'').trim()}}
+function normalizeBookRecord(b={}){return {title:String(b.title||b['judul buku']||'').trim(),author:String(b.author||b.pengarang||'').trim(),volume:String(b.volume||b.jilid||'').trim(),quantity:String(b.quantity||b.jumlah||'').trim(),place:String(b.place||b.tempat||b['tempat terbit']||'').trim(),publisher:String(b.publisher||b.penerbit||'').trim(),year:String(b.year||b.tahun||b['tahun terbit']||'').trim(),classification:String(b.classification||b['nomor klasifikasi']||b['kode klasifikasi']||'').trim(),isbn:String(b.isbn||'').trim(),physical:String(b.physical||b['deskripsi fisik']||'').trim(),accs:String(b.accs||'').trim()}}
 function parseCatalogSheet(sheet){const rows=XLSX.utils.sheet_to_json(sheet,{defval:'',raw:false});return rows.map((r,i)=>{const x={};for(const [k,v] of Object.entries(r))x[String(k).trim().toLowerCase()]=String(v??'').trim();return normalizeBookRecord({title:x['judul buku']||x.judul||x.title,author:x.pengarang||x.author,volume:x.jilid||x.volume,quantity:x.jumlah||x.quantity,place:x['tempat terbit']||x.tempat||x.place,publisher:x.penerbit||x.publisher,year:x['tahun terbit']||x.tahun||x.year,classification:x['nomor klasifikasi']||x.klasifikasi||x['kode klasifikasi'],isbn:x.isbn,physical:x['deskripsi fisik']||x.physical})}).filter(b=>b.title)}
 function bookRowsForExcel(){return BOOKS.map((b,i)=>[i+1,b.title,b.author,b.volume,b.quantity,b.place,b.publisher,b.year,b.classification,b.isbn,b.physical])}
 let catalogPage=1;
@@ -5417,6 +5419,48 @@ function accessionStartForBook(bookIndex){
   for(let k=0;k<bookIndex;k++){sum+=parseBookQtyValue(BOOKS[k]?.quantity)}
   return sum+1;
 }
+// ---------- v194: No. Induk (isi barcode label) PERMANEN per eksemplar ----------
+// Tiap buku menyimpan daftar No. Induk miliknya sendiri (kolom accs, mis. "1-3,57"). Nomor tidak lagi dihitung dari urutan katalog,
+// sehingga menghapus / menggeser judul di katalog TIDAK mengubah arti barcode pada label yang sudah dicetak (seperti kartu anggota).
+function parseAccs(s){
+  const out=[];
+  String(s||'').split(',').forEach(part=>{
+    const m=part.trim().match(/^(\d+)(?:-(\d+))?$/);if(!m)return;
+    const a=+m[1],b=m[2]?+m[2]:a;
+    for(let n=a;n<=b&&out.length<200000;n++)out.push(n);
+  });
+  return out;
+}
+function fmtAccs(arr){
+  const r=[];
+  for(let i=0;i<arr.length;){let j=i;while(j+1<arr.length&&arr[j+1]===arr[j]+1)j++;r.push(j>i?arr[i]+'-'+arr[j]:String(arr[i]));i=j+1}
+  return r.join(',');
+}
+function bookAccFor(bookIndex,copyIdx){
+  const list=parseAccs(BOOKS[bookIndex]&&BOOKS[bookIndex].accs);
+  return list[copyIdx]!==undefined?list[copyIdx]:accessionStartForBook(bookIndex)+copyIdx;
+}
+function ensureBookAccessions(){
+  let changed=false,max=ACC_NEXT-1;
+  const titled=b=>b&&String(b.title||'').trim();
+  const list=BOOKS.filter(titled);
+  if(!list.length)return false;
+  list.forEach(b=>parseAccs(b.accs).forEach(n=>{if(n>max)max=n}));
+  if(!list.some(b=>String(b.accs||'').trim())&&ACC_NEXT<=0){
+    // migrasi sekali: nomor dibekukan SAMA dengan aturan lama (urutan katalog), jadi label lama tetap terbaca benar
+    let sum=0;
+    BOOKS.forEach(b=>{if(!titled(b))return;const q=parseBookQtyValue(b.quantity);b.accs=q>1?(sum+1)+'-'+(sum+q):String(sum+1);sum+=q});
+    max=sum;changed=true;
+  }else{
+    BOOKS.forEach(b=>{
+      if(!titled(b))return;
+      const have=parseAccs(b.accs),q=parseBookQtyValue(b.quantity);
+      if(have.length<q){const add=[];for(let k=have.length;k<q;k++)add.push(++max);b.accs=fmtAccs(have.concat(add));changed=true}
+    });
+  }
+  if(ACC_NEXT!==max+1){ACC_NEXT=max+1;changed=true}
+  return changed;
+}
 function colLetter(n){let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s}
 function generateBarcodePng(text){
   return new Promise((resolve,reject)=>{
@@ -5490,7 +5534,8 @@ async function downloadLabelByBook(bookIndex,opts){
     const GAPX=Math.round(5*MM),GAPY=Math.round(5*MM);                                    // jarak antar label 5 mm (untuk memotong)
     const perPage=COLS*ROWS;
     const catalogTotal=BOOKS.reduce((t,bk)=>t+parseBookQtyValue(bk&&bk.quantity),0);
-    const PAD=Math.max(startAcc+quantity-1,catalogTotal)<=9999?4:6;                        // jumlah digit isi barcode (nol di depan)
+    const accList=parseAccs(b.accs),accOf=k=>accList[k]!==undefined?accList[k]:startAcc+k;
+    const PAD=Math.max(startAcc+quantity-1,catalogTotal,ACC_NEXT-1,...accList)<=9999?4:6;                        // jumlah digit isi barcode (nol di depan)
     const offX=Math.round((PW-(COLS*LW+(COLS-1)*GAPX))/2),offY=Math.round((PH-(ROWS*LH+(ROWS-1)*GAPY))/2);
     const FONT='Calibri, Arial, Helvetica, sans-serif';
     const RIBBON=130;                                                                     // tinggi pita warna (px)
@@ -5555,7 +5600,7 @@ async function downloadLabelByBook(bookIndex,opts){
       for(let idx=0;idx<quantity;idx++){
         const cv=document.createElement('canvas');cv.width=LW;cv.height=LH;
         const ctx=cv.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,LW,LH);
-        drawLabel(ctx,0,0,startAcc+idx,idx+1);
+        drawLabel(ctx,0,0,accOf(idx),idx+1);
         // Lossless (Flate) agar garis barcode tetap tajam dan file kecil; cadangan JPEG bila browser tidak punya CompressionStream.
         let item=null;
         if(typeof CompressionStream==='function'){
@@ -5576,7 +5621,7 @@ async function downloadLabelByBook(bookIndex,opts){
       return quantity;
     }
     for(let idx=0;idx<quantity;idx++){
-      const accNum=startAcc+idx;
+      const accNum=accOf(idx);
       const cv=document.createElement('canvas');cv.width=LW;cv.height=LH;
       const ctx=cv.getContext('2d');
       ctx.fillStyle='#ffffff';ctx.fillRect(0,0,LW,LH);
@@ -5589,7 +5634,7 @@ async function downloadLabelByBook(bookIndex,opts){
       setTimeout(()=>URL.revokeObjectURL(url),3000);
       if(idx<quantity-1)await new Promise(r=>setTimeout(r,500));
     }
-    showToast(`Label "${b.title}": ${quantity} file label (masing-masing 10 × 4,5 cm) berhasil diunduh sebagai PNG (No. Induk ${startAcc}–${startAcc+quantity-1}). Bila browser menanyakan izin unduh banyak file, pilih Izinkan.`,'success');
+    showToast(`Label "${b.title}": ${quantity} file label (masing-masing 10 × 4,5 cm) berhasil diunduh sebagai PNG (No. Induk ${accList.length?fmtAccs(accList.slice(0,quantity)):startAcc+'–'+(startAcc+quantity-1)}). Bila browser menanyakan izin unduh banyak file, pilih Izinkan.`,'success');
   }catch(err){
     if(opts&&opts.collect)throw err;
     console.error(err);
@@ -5841,20 +5886,20 @@ async function downloadCatSheet(){
   }finally{_catSheetBusy=false;if(go)go.disabled=false}
 }
 document.getElementById('catSheetBtn')?.addEventListener('click',openCatSheetModal);
-function importCatalogExcel(file){if(!file||!/(xlsx|xls)$/i.test(file.name)){showToast('Pilih file Microsoft Excel .xlsx atau .xls.','error');return}const r=new FileReader();r.onload=e=>{try{const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',cellDates:false});const sheetName=wb.SheetNames.find(n=>['katalog buku','buku','katalog'].includes(String(n).trim().toLowerCase()))||wb.SheetNames[0];const vals=parseCatalogSheet(wb.Sheets[sheetName]);if(!vals.length){showToast('Tidak ditemukan data buku dengan format baru 11 kolom.','error');return}BOOKS.splice(0,BOOKS.length,...vals);saveMasterState();notifyPermanentSave();renderBookMasterTable();renderCatalogPage();const label=document.getElementById('bookCatalogImportName');if(label)label.textContent=`Berhasil diimpor: ${file.name} • ${vals.length} buku`;const label2=document.getElementById('catalogImportName');if(label2)label2.textContent=`Berhasil diimpor: ${file.name} • ${vals.length} buku`;showToast(`${vals.length} data katalog buku berhasil diimpor.`,'success')}catch(err){console.error(err);showToast(`Gagal membaca Excel: ${err.message||'format tidak valid'}`,'error')}};r.readAsArrayBuffer(file)}
-function renderBookMasterTable(){const body=document.getElementById('bookMasterBody');if(!body)return;const q=(document.getElementById('bookMasterSearch').value||'').trim().toLowerCase();const rows=BOOKS.map((b,i)=>({...normalizeBookRecord(b),_i:i})).filter(b=>!q||Object.values(b).some(v=>String(v).toLowerCase().includes(q)));document.getElementById('bookMasterCount').textContent=`${rows.length} buku ditemukan`;const total=Math.max(1,Math.ceil(rows.length/MASTER_BOOK_SIZE));if(masterBookPage>total)masterBookPage=total;const start=(masterBookPage-1)*MASTER_BOOK_SIZE;const pageRows=rows.slice(start,start+MASTER_BOOK_SIZE);body.innerHTML=pageRows.map((b,j)=>{const actions=`<button style="background:#fef3c7;color:#92400e" data-edit-book="${b._i}">✏️ Edit</button><button class="btn btn-danger" data-delete-book="${b._i}">Hapus</button>`;return `<tr><td>${start+j+1}</td><td><b>${escapeHtml(b.title)}</b></td><td><button class="btn btn-primary catalog-download-btn" data-download-book="${b._i}" title="Download ${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} kartu katalog">⬇️ Download Katalog (${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} Kartu)</button></td><td><button class="btn btn-soft catalog-download-btn" data-loan-book="${b._i}" title="Download kartu peminjaman (satu kartu per eksemplar sesuai jumlah buku)">🪪 Download Kartu Peminjaman (${parseBookQtyValue(b.quantity)} Kartu)</button></td><td><button class="btn btn-warning catalog-download-btn" data-download-label="${b._i}" title="Download ${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} label buku">🏷️ Download Label (${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} Label)</button></td><td>${escapeHtml(b.author)}</td><td>${escapeHtml(b.volume)}</td><td>${escapeHtml(b.quantity)}</td><td>${escapeHtml(b.place)}</td><td>${escapeHtml(b.publisher)}</td><td>${escapeHtml(b.year)}</td><td>${escapeHtml(b.classification)}</td><td>${escapeHtml(b.isbn)}</td><td>${escapeHtml(b.physical)}</td><td><div class="actions">${actions}</div></td></tr>`}).join('')||`<tr><td colspan="15"><div class="empty"><span class="big">📚</span>Tidak ada buku.</div></td></tr>`;body.querySelectorAll('[data-delete-book]').forEach(btn=>btn.addEventListener('click',()=>deleteMasterBook(Number(btn.dataset.deleteBook))));body.querySelectorAll('[data-edit-book]').forEach(btn=>btn.addEventListener('click',()=>editBookModal(Number(btn.dataset.editBook))));body.querySelectorAll('[data-download-book]').forEach(btn=>btn.addEventListener('click',()=>downloadCatalogByBook(Number(btn.dataset.downloadBook))));body.querySelectorAll('[data-download-label]').forEach(btn=>btn.addEventListener('click',()=>downloadLabelByBook(Number(btn.dataset.downloadLabel))));document.getElementById('bookMasterPager').innerHTML=`<button ${masterBookPage<=1?'disabled':''} class="btn btn-outline" id="mbPrev">‹</button><span class="muted">Halaman ${masterBookPage} dari ${total}</span><button ${masterBookPage>=total?'disabled':''} class="btn btn-outline" id="mbNext">›</button>`;document.getElementById('mbPrev').onclick=()=>{if(masterBookPage>1){masterBookPage--;renderBookMasterTable()}};document.getElementById('mbNext').onclick=()=>{if(masterBookPage<total){masterBookPage++;renderBookMasterTable()}}}
+function importCatalogExcel(file){if(!file||!/(xlsx|xls)$/i.test(file.name)){showToast('Pilih file Microsoft Excel .xlsx atau .xls.','error');return}const r=new FileReader();r.onload=e=>{try{const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',cellDates:false});const sheetName=wb.SheetNames.find(n=>['katalog buku','buku','katalog'].includes(String(n).trim().toLowerCase()))||wb.SheetNames[0];const vals=parseCatalogSheet(wb.Sheets[sheetName]);if(!vals.length){showToast('Tidak ditemukan data buku dengan format baru 11 kolom.','error');return}{const _o=BOOKS.map(b=>({t:String(b.title||'').trim().toLowerCase(),c:String(b.classification||'').trim().toLowerCase(),a:b.accs||'',u:false}));vals.forEach(v=>{const t=String(v.title||'').trim().toLowerCase(),c=String(v.classification||'').trim().toLowerCase();const hit=_o.find(o=>!o.u&&o.a&&o.t===t&&o.c===c)||_o.find(o=>!o.u&&o.a&&o.t===t);if(hit){hit.u=true;v.accs=hit.a}})}BOOKS.splice(0,BOOKS.length,...vals);saveMasterState();notifyPermanentSave();renderBookMasterTable();renderCatalogPage();const label=document.getElementById('bookCatalogImportName');if(label)label.textContent=`Berhasil diimpor: ${file.name} • ${vals.length} buku`;const label2=document.getElementById('catalogImportName');if(label2)label2.textContent=`Berhasil diimpor: ${file.name} • ${vals.length} buku`;showToast(`${vals.length} data katalog buku berhasil diimpor.`,'success')}catch(err){console.error(err);showToast(`Gagal membaca Excel: ${err.message||'format tidak valid'}`,'error')}};r.readAsArrayBuffer(file)}
+function renderBookMasterTable(){const body=document.getElementById('bookMasterBody');if(!body)return;const q=(document.getElementById('bookMasterSearch').value||'').trim().toLowerCase();const rows=BOOKS.map((b,i)=>({...normalizeBookRecord(b),_i:i})).filter(b=>!q||Object.entries(b).some(([k,v])=>k!=='accs'&&String(v).toLowerCase().includes(q)));document.getElementById('bookMasterCount').textContent=`${rows.length} buku ditemukan`;const total=Math.max(1,Math.ceil(rows.length/MASTER_BOOK_SIZE));if(masterBookPage>total)masterBookPage=total;const start=(masterBookPage-1)*MASTER_BOOK_SIZE;const pageRows=rows.slice(start,start+MASTER_BOOK_SIZE);body.innerHTML=pageRows.map((b,j)=>{const actions=`<button style="background:#fef3c7;color:#92400e" data-edit-book="${b._i}">✏️ Edit</button><button class="btn btn-danger" data-delete-book="${b._i}">Hapus</button>`;return `<tr><td>${start+j+1}</td><td><b>${escapeHtml(b.title)}</b></td><td><button class="btn btn-primary catalog-download-btn" data-download-book="${b._i}" title="Download ${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} kartu katalog">⬇️ Download Katalog (${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} Kartu)</button></td><td><button class="btn btn-soft catalog-download-btn" data-loan-book="${b._i}" title="Download kartu peminjaman (satu kartu per eksemplar sesuai jumlah buku)">🪪 Download Kartu Peminjaman (${parseBookQtyValue(b.quantity)} Kartu)</button></td><td><button class="btn btn-warning catalog-download-btn" data-download-label="${b._i}" title="Download ${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} label buku">🏷️ Download Label (${Math.max(1,Math.floor(Number(String(b.quantity||'').match(/\d+(?:\.\d+)?/)?.[0])||1))} Label)</button></td><td>${escapeHtml(b.author)}</td><td>${escapeHtml(b.volume)}</td><td>${escapeHtml(b.quantity)}</td><td>${escapeHtml(b.place)}</td><td>${escapeHtml(b.publisher)}</td><td>${escapeHtml(b.year)}</td><td>${escapeHtml(b.classification)}</td><td>${escapeHtml(b.isbn)}</td><td>${escapeHtml(b.physical)}</td><td><div class="actions">${actions}</div></td></tr>`}).join('')||`<tr><td colspan="15"><div class="empty"><span class="big">📚</span>Tidak ada buku.</div></td></tr>`;body.querySelectorAll('[data-delete-book]').forEach(btn=>btn.addEventListener('click',()=>deleteMasterBook(Number(btn.dataset.deleteBook))));body.querySelectorAll('[data-edit-book]').forEach(btn=>btn.addEventListener('click',()=>editBookModal(Number(btn.dataset.editBook))));body.querySelectorAll('[data-download-book]').forEach(btn=>btn.addEventListener('click',()=>downloadCatalogByBook(Number(btn.dataset.downloadBook))));body.querySelectorAll('[data-download-label]').forEach(btn=>btn.addEventListener('click',()=>downloadLabelByBook(Number(btn.dataset.downloadLabel))));document.getElementById('bookMasterPager').innerHTML=`<button ${masterBookPage<=1?'disabled':''} class="btn btn-outline" id="mbPrev">‹</button><span class="muted">Halaman ${masterBookPage} dari ${total}</span><button ${masterBookPage>=total?'disabled':''} class="btn btn-outline" id="mbNext">›</button>`;document.getElementById('mbPrev').onclick=()=>{if(masterBookPage>1){masterBookPage--;renderBookMasterTable()}};document.getElementById('mbNext').onclick=()=>{if(masterBookPage<total){masterBookPage++;renderBookMasterTable()}}}
 function editBookModal(i){const b=normalizeBookRecord(BOOKS[i]||{});openModal(`<h3>${BOOKS[i]?'Edit Data Buku':'Tambah Buku'}</h3><div class="form-grid"><div class="field full"><label>Judul Buku</label><input id="mbTitle" value="${escapeHtml(b.title).replace(/"/g,'&quot;')}"></div><div class="field"><label>Pengarang</label><input id="mbAuthor" value="${escapeHtml(b.author).replace(/"/g,'&quot;')}"></div><div class="field"><label>Jilid</label><input id="mbVolume" value="${escapeHtml(b.volume).replace(/"/g,'&quot;')}"></div><div class="field"><label>Jumlah</label><input id="mbQuantity" value="${escapeHtml(b.quantity).replace(/"/g,'&quot;')}"></div><div class="field"><label>Tempat Terbit</label><input id="mbPlace" value="${escapeHtml(b.place).replace(/"/g,'&quot;')}"></div><div class="field"><label>Penerbit</label><input id="mbPublisher" value="${escapeHtml(b.publisher).replace(/"/g,'&quot;')}"></div><div class="field"><label>Tahun Terbit</label><input id="mbYear" value="${escapeHtml(b.year).replace(/"/g,'&quot;')}"></div><div class="field"><label>Nomor Klasifikasi</label><input id="mbClassification" value="${escapeHtml(b.classification).replace(/"/g,'&quot;')}"></div><div class="field"><label>ISBN</label><input id="mbIsbn" value="${escapeHtml(b.isbn).replace(/"/g,'&quot;')}"></div><div class="field full"><label>Deskripsi Fisik</label><input id="mbPhysical" value="${escapeHtml(b.physical).replace(/"/g,'&quot;')}"></div></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-outline" onclick="closeModal()">Batal</button><button class="btn btn-primary" onclick="saveBookModal(${i})">💾 Simpan</button></div>`);setTimeout(()=>document.getElementById('mbTitle')?.focus(),50)}
 async function saveBookModal(i){
   if(window.__sbBusyBook)return;window.__sbBusyBook=true;
   try{await saveBookModalCore(i)}finally{window.__sbBusyBook=false}
 }
-async function saveBookModalCore(i){const get=id=>(document.getElementById(id)?.value||'').trim();const title=get('mbTitle');if(!title){showToast('Judul buku wajib diisi.','error');return}const oldBookRec=normalizeBookRecord(BOOKS[i]||{});const newBookRec=normalizeBookRecord({title,author:get('mbAuthor'),volume:get('mbVolume'),quantity:get('mbQuantity'),place:get('mbPlace'),publisher:get('mbPublisher'),year:get('mbYear'),classification:get('mbClassification'),isbn:get('mbIsbn'),physical:get('mbPhysical')});await renameBookInVisits(oldBookRec,newBookRec);BOOKS[i]=newBookRec;saveMasterState();closeModal();renderBookMasterTable();showToast('Data katalog buku berhasil disimpan.','success')}
+async function saveBookModalCore(i){const get=id=>(document.getElementById(id)?.value||'').trim();const title=get('mbTitle');if(!title){showToast('Judul buku wajib diisi.','error');return}const oldBookRec=normalizeBookRecord(BOOKS[i]||{});const newBookRec=normalizeBookRecord({accs:oldBookRec.accs,title,author:get('mbAuthor'),volume:get('mbVolume'),quantity:get('mbQuantity'),place:get('mbPlace'),publisher:get('mbPublisher'),year:get('mbYear'),classification:get('mbClassification'),isbn:get('mbIsbn'),physical:get('mbPhysical')});await renameBookInVisits(oldBookRec,newBookRec);BOOKS[i]=newBookRec;saveMasterState();closeModal();renderBookMasterTable();showToast('Data katalog buku berhasil disimpan.','success')}
 function deleteMasterBook(i){if(!confirm(`Hapus buku "${BOOKS[i]?.title||''}" dari katalog?`))return;BOOKS.splice(i,1);saveMasterState();renderBookMasterTable();showToast('Data katalog buku berhasil dihapus.','success')}
 function addBookMaster(){BOOKS.push(normalizeBookRecord({}));masterBookPage=Number.MAX_SAFE_INTEGER;/* v181: buku baru di urutan paling bawah; halaman otomatis ke halaman terakhir (dibatasi di renderBookMasterTable) */saveMasterState();renderBookMasterTable();editBookModal(BOOKS.length-1)}
 
 async function collectBackup(){
   const visits=await getAll();
-  return {version:1,app:'Perpustakaan Senang Baca SDN Rorotan 01',createdAt:new Date().toISOString(),visits,master:{classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',promo:promoForSave()}};
+  return {version:1,app:'Perpustakaan Senang Baca SDN Rorotan 01',createdAt:new Date().toISOString(),visits,master:{classes:[...CLASSES],students:STUDENTS,books:BOOKS,people:PEOPLE,items:ITEMS,signatures:MASTER.signatures||DEFAULT_SIGNATURES,logo:MASTER.logo||'',accNext:ACC_NEXT,promo:promoForSave()}};
 }
 async function updateBackupSummary(){
   try{const visits=await getAll();const students=Object.values(STUDENTS).reduce((a,v)=>a+(Array.isArray(v)?v.length:0),0);const el=document.getElementById('backupSummary');if(el)el.textContent=`Saat ini: ${visits.length} data kunjungan • ${CLASSES.length} kelas • ${students} murid • ${BOOKS.length} buku • ${ITEMS.length} barang • ${PEOPLE.guru.length} guru • ${PEOPLE.tenagaKependidikan.length} tenaga kependidikan • ${PEOPLE.kepalaSekolah.length} kepala sekolah`;}catch(e){console.error(e)}}
@@ -5872,7 +5917,7 @@ async function restoreBackup(file){
     await replaceAllVisits(prepared);
     const m=payload.master; if(Array.isArray(m.classes)){CLASSES.splice(0,CLASSES.length,...uniqueClean(m.classes))}
     if(m.students&&typeof m.students==='object'){for(const k of Object.keys(STUDENTS))delete STUDENTS[k];Object.assign(STUDENTS,normalizeStudentsMap(m.students))}
-    if(Array.isArray(m.books)){BOOKS.splice(0,BOOKS.length,...m.books.map(normalizeBookRecord).filter(b=>b.title))}
+    if(Array.isArray(m.books)){BOOKS.splice(0,BOOKS.length,...m.books.map(normalizeBookRecord).filter(b=>b.title));ACC_NEXT=Number(m.accNext)||0;try{ensureBookAccessions()}catch(e){console.error(e)}}
     if(Array.isArray(m.items)){ITEMS.splice(0,ITEMS.length,...m.items.map(normalizeItemRecord).filter(b=>b.name))}
     if(m.people&&typeof m.people==='object'){PEOPLE.kepalaSekolah=uniqueClean(m.people.kepalaSekolah);PEOPLE.guru=uniqueClean(m.people.guru);PEOPLE.tenagaKependidikan=uniqueClean(m.people.tenagaKependidikan)}
     if(m.signatures&&typeof m.signatures==='object')MASTER.signatures={...DEFAULT_SIGNATURES,...m.signatures};
@@ -6328,9 +6373,13 @@ function findBookByAccession(acc){
   let sum=0;
   for(let k=0;k<BOOKS.length;k++){
     const q=parseBookQtyValue(BOOKS[k]&&BOOKS[k].quantity);
-    if(acc>=sum+1&&acc<=sum+q){
+    const list=parseAccs(BOOKS[k]&&BOOKS[k].accs);
+    let copy=0;
+    if(list.length){const ix=list.slice(0,q).indexOf(acc);copy=ix>=0?ix+1:0}   // v194: No. Induk permanen milik buku ini
+    else if(acc>=sum+1&&acc<=sum+q)copy=acc-sum;                               // cadangan: aturan lama (buku belum bernomor)
+    if(copy){
       const t=String(normalizeBookRecord(BOOKS[k]).title||'').trim();
-      return t?{idx:k,title:t,acc:acc,copy:acc-sum,qty:q}:null;
+      return t?{idx:k,title:t,acc:acc,copy:copy,qty:q}:null;
     }
     sum+=q;
   }
@@ -6601,17 +6650,17 @@ function assignLoanRows(rows,n){
 function loanInfo(idx,copy){
   const raw=(typeof BOOKS!=='undefined')?BOOKS[idx]:null;if(!raw)return null;
   const b=normalizeBookRecord(raw);
-  const qty=parseBookQtyValue(raw.quantity),first=accessionStartForBook(idx);
+  const qty=parseBookQtyValue(raw.quantity),first=bookAccFor(idx,0),last=bookAccFor(idx,Math.max(0,qty-1));
   const rows=loanRowsForTitle(b.title);
   const per=assignLoanRows(rows,qty);
   const pages=[];
   per.forEach((list,k)=>{     // kartu ke-(k+1) = eksemplar No. Induk (first+k); lanjutan hanya bila lebih dari 18 baris
     const parts=Math.max(1,Math.ceil(list.length/PER_CARD));
-    for(let j=0;j<parts;j++)pages.push({copy:k+1,part:j+1,parts,acc:String(first+k),rows:list.slice(j*PER_CARD,(j+1)*PER_CARD)});
+    for(let j=0;j<parts;j++)pages.push({copy:k+1,part:j+1,parts,acc:String(bookAccFor(idx,k)),rows:list.slice(j*PER_CARD,(j+1)*PER_CARD)});
   });
   const want=Math.min(Math.max(1,Number(copy)||1),qty);
   const startPage=Math.max(0,pages.findIndex(p=>p.copy===want&&p.part===1));
-  return {idx,copy,qty,accFirst:first,author:b.author,title:b.title,total:rows.length,pages,startPage};
+  return {idx,copy,qty,accFirst:first,accLast:last,author:b.author,title:b.title,total:rows.length,pages,startPage};
 }
 
 // ---------- menggambar ----------
@@ -6825,7 +6874,7 @@ function openLoanCard(idx,copy){
   const info=loanInfo(idx,copy);if(!info){showToast('Data buku tidak ditemukan.','error');return}
   _cur={idx,copy};_page=info.startPage||0;
   openModal(`<h3>🪪 Kartu Peminjaman Buku</h3>
-    <div class="muted" style="margin-bottom:10px">${escapeHtml(info.title)} • <b>${info.qty} kartu</b> (sesuai jumlah buku) • No. Induk <b>${info.accFirst}${info.qty>1?' - '+(info.accFirst+info.qty-1):''}</b> • Ukuran cetak 7,5 cm × 12,5 cm</div>
+    <div class="muted" style="margin-bottom:10px">${escapeHtml(info.title)} • <b>${info.qty} kartu</b> (sesuai jumlah buku) • No. Induk <b>${info.accFirst}${info.qty>1?' - '+(info.accLast!==undefined?info.accLast:info.accFirst+info.qty-1):''}</b> • Ukuran cetak 7,5 cm × 12,5 cm</div>
     <div id="loanCardHolder" style="display:flex;justify-content:center;min-height:160px"><div class="muted">Menyiapkan kartu...</div></div>
     <div id="loanCardPager" style="display:none;align-items:center;justify-content:center;gap:12px;margin-top:10px"><button class="btn btn-outline" data-lp="-1">‹</button><span class="muted"></span><button class="btn btn-outline" data-lp="1">›</button></div>
     <div class="muted" id="loanCardCount" style="margin-top:10px;font-size:12px"></div>

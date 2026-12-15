@@ -30,3 +30,11 @@ Buka alamat aplikasi di Google Chrome atau Microsoft Edge, login, lalu klik tomb
 ## Hapus banyak data kunjungan
 Menu Data Kunjungan: centang data yang ingin dihapus (atau centang kotak di judul kolom untuk satu halaman, atau
 "Pilih semua hasil filter"), lalu klik **Hapus Terpilih**.
+
+## Label buku permanen (v194)
+Isi barcode label = No. Induk permanen tiap eksemplar (disimpan bersama data buku). Menghapus judul di katalog tidak mengubah
+No. Induk judul lain, sehingga label yang sudah dicetak tetap terbaca sesuai judul bukunya. Nomor tidak dipakai ulang.
+
+## Ikon di PC/Laptop
+Bila ikon aplikasi menampilkan "This site can't be reached", buka aplikasi sekali lewat browser (alamat workers.dev), login, lalu
+tutup dan buka lagi lewat ikon. Service worker v194 otomatis memperbarui salinan lama yang bermasalah.
