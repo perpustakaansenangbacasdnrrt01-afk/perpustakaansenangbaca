@@ -1,9 +1,11 @@
+// v198: status Guru -> kolom Kelas aktif, murid bisa dipilih sesuai kelas; cache dinaikkan agar versi baru terpakai.
+// v196: form Daftar Kunjungan diperbarui (cari murid hanya untuk status Murid; tambah nama pengunjung non-murid).
 // v195: cache dinaikkan agar template kartu murid baru (label "Sekolah") terpakai di semua perangkat.
 // v194: aplikasi dibuka dari ikon (PWA) tidak lagi "This site can't be reached / ERR_FAILED".
 // Penyebab umum: halaman yang tersimpan di cache berasal dari pengalihan (redirect, mis. /index.html -> /) lalu dipakai untuk
 // membuka halaman -> browser menolaknya. Sekarang semua halaman utama disimpan & disajikan tanpa status "redirected",
 // dan halaman login tidak pernah ikut tersimpan di cache.
-const CACHE='senang-baca-v195';
+const CACHE='senang-baca-v198';
 const ROOT=new URL('./',self.registration.scope).href;
 const APP_ASSETS=['./','./manifest.webmanifest','./logo_perpustakaan.jpg','./logo_perpustakaan_dashboard.png','./katalog_full.tsv','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon-48.png','./kartu_template_anggota.png','./kartu_template_murid.png'];
 const noStore=res=>/no-store/i.test((res&&res.headers&&res.headers.get('Cache-Control'))||'');

@@ -38,3 +38,8 @@ No. Induk judul lain, sehingga label yang sudah dicetak tetap terbaca sesuai jud
 ## Ikon di PC/Laptop
 Bila ikon aplikasi menampilkan "This site can't be reached", buka aplikasi sekali lewat browser (alamat workers.dev), login, lalu
 tutup dan buka lagi lewat ikon. Service worker v194 otomatis memperbarui salinan lama yang bermasalah.
+
+## Status Guru (v198)
+Pada Input Kunjungan, status Guru: kolom Kelas aktif (bawaan "Tidak Ada Kelas"). Bila kelas dipilih, daftar nama murid kelas itu muncul
+dan murid bisa dipilih (tersimpan sebagai data Murid di kelasnya; guru tersimpan sebagai Guru). Bila "Tidak Ada Kelas", kolom murid
+disembunyikan. "＋ Tambah Nama Pengunjung" tetap tersedia. Status lain tidak berubah.
