@@ -219,6 +219,15 @@ async function handleLogin(request, env, secure) {
   return new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': cookieHeader(await makeSession(env), SESSION_DAYS * 86400, secure), 'Cache-Control': 'no-store' } });
 }
 
+// Permintaan halaman (bukan file/API) tanpa login harus selalu mendapat halaman login, bukan teks mentah.
+// Tidak cukup mengandalkan header Accept: fetch() dari service worker memakai Accept: */*.
+function wantsPage(request, p) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  if (p === '' || p === '/index.html') return true;
+  const h = request.headers;
+  return (h.get('Accept') || '').includes('text/html') || h.get('Sec-Fetch-Mode') === 'navigate' || h.get('Sec-Fetch-Dest') === 'document';
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -231,7 +240,7 @@ export default {
     if (!authed) {
       if (p.startsWith('/api/')) return json({ ok: false, error: 'Perlu login.' }, 401);
       if (PUBLIC_FILES.has(p)) return env.ASSETS.fetch(request);
-      if (request.method === 'GET' && (request.headers.get('Accept') || '').includes('text/html')) return loginPage('');
+      if (wantsPage(request, p)) return loginPage('');
       return new Response('Perlu login.', { status: 401, headers: { 'Cache-Control': 'no-store' } });
     }
     if (!p.startsWith('/api/')) return env.ASSETS.fetch(request);

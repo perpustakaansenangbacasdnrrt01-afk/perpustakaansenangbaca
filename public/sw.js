@@ -11,7 +11,7 @@ function clean(res){   // buang tanda "redirected" agar boleh dipakai untuk memb
   return res;
 }
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>Promise.all(APP_ASSETS.map(a=>
-  fetch(a,{cache:'no-cache',credentials:'same-origin',redirect:'follow'}).then(r=>(r.ok&&!noStore(r))?c.put(a,clean(r)):null).catch(()=>{})
+  fetch(a,{cache:'no-cache',credentials:'same-origin',redirect:'follow',headers:a==='./'?{'Accept':'text/html'}:undefined}).then(r=>(r.ok&&!noStore(r))?c.put(a,clean(r)):null).catch(()=>{})
 ))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('senang-baca-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
@@ -24,7 +24,7 @@ self.addEventListener('fetch',e=>{
     // Halaman utama (/ dan /index.html) memakai satu salinan yang sama (ROOT). Cepat: validasi ke server (ETag);
     // bila server lambat >1,5 detik dan ada salinan tersimpan, langsung pakai salinan.
     const key=isDoc?ROOT:e.request;
-    const net=fetch(isDoc?url.href:e.request,{cache:'no-cache',credentials:'same-origin',redirect:'follow'}).then(res=>{
+    const net=fetch(isDoc?url.href:e.request,{cache:'no-cache',credentials:'same-origin',redirect:'follow',headers:isDoc?{'Accept':'text/html,application/xhtml+xml'}:undefined}).then(res=>{
       const out=clean(res);
       if(res.ok&&!noStore(res)){const copy=out.clone();caches.open(CACHE).then(c=>c.put(key,copy))}
       return out;
