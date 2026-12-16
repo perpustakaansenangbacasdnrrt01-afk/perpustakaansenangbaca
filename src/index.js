@@ -9,7 +9,8 @@
 
 const CHUNK = 600000;                 // karakter per baris
 const MAX_BODY = 15 * 1024 * 1024;    // batas data (15 MB) agar jumlah query per permintaan tetap aman
-const KEEP_RECENT = 10, KEEP_DAYS = 30, KEEP_RESCUE = 5;
+// v200: hemat penyimpanan D1. Data aktif tetap utuh & permanen; yang dikurangi hanya jumlah salinan riwayat cadangan.
+const KEEP_RECENT = 3, KEEP_DAYS = 7, KEEP_RESCUE = 2;
 
 const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }
@@ -61,6 +62,13 @@ async function loadCurrent(db, meta) {
   return { state: null, fromBackup: false, error: true };
 }
 
+// v200: sidik jari isi data (tanpa nomor revisi/waktu) agar penyimpanan yang isinya sama persis tidak membuat salinan baru di D1.
+async function contentHash(state) {
+  const c = { ...state }; delete c.baseRevision; delete c.revision; delete c.updatedAt; delete c.version;
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify(c))));
+  return Array.from(d).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
 function splitChunks(text) { const out = []; for (let i = 0; i < text.length; i += CHUNK) out.push(text.slice(i, i + CHUNK)); return out.length ? out : ['']; }
 
 function pruneHistory(hist, now) {
@@ -107,6 +115,12 @@ async function handleStatePut(db, request) {
   if (stateWeight(state) === 0 && Number(meta.weight || 0) > 0 && request.headers.get('x-allow-empty') !== '1')
     return json({ ok: false, error: 'Penyimpanan ditolak: data kosong tidak boleh menimpa data yang sudah ada.' }, 422);
 
+  // v200: bila isi data sama persis dengan data aktif di server, tidak perlu menulis salinan baru (hemat D1).
+  const hash = await contentHash(state);
+  const curEntry = parseHistory(meta).find(h => h.gen === meta.gen);
+  if (curEntry && curEntry.hash && curEntry.hash === hash)
+    return json({ ok: true, revision: curRev, updatedAt: meta.updated_at, unchanged: true });
+
   const now = new Date();
   state.version = 3; state.revision = curRev + 1; state.updatedAt = now.toISOString(); delete state.baseRevision;
   const chunks = splitChunks(JSON.stringify(state));
@@ -118,7 +132,7 @@ async function handleStatePut(db, request) {
 
   // 2) aktifkan secara atomik hanya jika revisi belum berubah (anti tabrakan antar perangkat)
   const hist = parseHistory(meta);
-  hist.push({ gen, rev: state.revision, at: state.updatedAt, chunks: chunks.length, weight });
+  hist.push({ gen, rev: state.revision, at: state.updatedAt, chunks: chunks.length, weight, hash });
   const { kept, dropped } = pruneHistory(hist, now.getTime());
   const cas = await db.prepare("UPDATE pb_meta SET revision = ?1, gen = ?2, chunks = ?3, weight = ?4, updated_at = ?5, history = ?6 WHERE id = 1 AND revision = ?7")
     .bind(state.revision, gen, chunks.length, weight, state.updatedAt, JSON.stringify(kept), curRev).run();

@@ -1,3 +1,4 @@
+// v199: file unduhan (PDF/Excel/ZIP/CSV/JSON, lampiran, atau berukuran besar) tidak pernah disimpan ke cache penyimpanan perangkat.
 // v198: status Guru -> kolom Kelas aktif, murid bisa dipilih sesuai kelas; cache dinaikkan agar versi baru terpakai.
 // v196: form Daftar Kunjungan diperbarui (cari murid hanya untuk status Murid; tambah nama pengunjung non-murid).
 // v195: cache dinaikkan agar template kartu murid baru (label "Sekolah") terpakai di semua perangkat.
@@ -5,9 +6,20 @@
 // Penyebab umum: halaman yang tersimpan di cache berasal dari pengalihan (redirect, mis. /index.html -> /) lalu dipakai untuk
 // membuka halaman -> browser menolaknya. Sekarang semua halaman utama disimpan & disajikan tanpa status "redirected",
 // dan halaman login tidak pernah ikut tersimpan di cache.
-const CACHE='senang-baca-v198';
+const CACHE='senang-baca-v199';
 const ROOT=new URL('./',self.registration.scope).href;
 const APP_ASSETS=['./','./manifest.webmanifest','./logo_perpustakaan.jpg','./logo_perpustakaan_dashboard.png','./katalog_full.tsv','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon-48.png','./kartu_template_anggota.png','./kartu_template_murid.png'];
+// v199: respons yang merupakan file unduhan atau terlalu besar tidak ikut disimpan di cache (hemat penyimpanan).
+const NO_CACHE_EXT=/\.(pdf|xlsx|xls|zip|csv|json|docx)$/i;
+const NO_CACHE_TYPE=/pdf|spreadsheet|ms-excel|octet-stream|zip|csv|json|msword|officedocument/i;
+function skipCache(url,res){
+  if(NO_CACHE_EXT.test(url.pathname))return true;
+  const h=res&&res.headers; if(!h)return false;
+  if(/attachment/i.test(h.get('Content-Disposition')||''))return true;
+  if(NO_CACHE_TYPE.test(h.get('Content-Type')||''))return true;
+  if(Number(h.get('Content-Length')||0)>3*1024*1024)return true;
+  return false;
+}
 const noStore=res=>/no-store/i.test((res&&res.headers&&res.headers.get('Cache-Control'))||'');
 function clean(res){   // buang tanda "redirected" agar boleh dipakai untuk membuka halaman
   if(res&&res.redirected)return new Response(res.body,{status:res.status,statusText:res.statusText,headers:res.headers});
@@ -39,5 +51,5 @@ self.addEventListener('fetch',e=>{
     }));
     return;
   }
-  e.respondWith(caches.match(e.request).then(r=>r?clean(r):fetch(e.request).then(res=>{if(res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return clean(res)}).catch(()=>caches.match(ROOT).then(x=>x?clean(x):Response.error()))));
+  e.respondWith(caches.match(e.request).then(r=>r?clean(r):fetch(e.request).then(res=>{if(res.ok&&res.status===200&&!skipCache(url,res)){const copy=res.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return clean(res)}).catch(()=>caches.match(ROOT).then(x=>x?clean(x):Response.error()))));
 });

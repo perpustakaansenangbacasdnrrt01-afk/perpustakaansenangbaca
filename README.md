@@ -43,3 +43,13 @@ tutup dan buka lagi lewat ikon. Service worker v194 otomatis memperbarui salinan
 Pada Input Kunjungan, status Guru: kolom Kelas aktif (bawaan "Tidak Ada Kelas"). Bila kelas dipilih, daftar nama murid kelas itu muncul
 dan murid bisa dipilih (tersimpan sebagai data Murid di kelasnya; guru tersimpan sebagai Guru). Bila "Tidak Ada Kelas", kolom murid
 disembunyikan. "＋ Tambah Nama Pengunjung" tetap tersedia. Status lain tidak berubah.
+
+## Unduhan PDF / Excel (v199)
+PDF dan Excel dibuat langsung di browser lalu diunduh ke perangkat; file tersebut tidak pernah dikirim atau disimpan di Cloudflare.
+Service worker v199 juga tidak lagi menyimpan file unduhan (PDF, Excel, ZIP, CSV, JSON, lampiran, atau file di atas 3 MB) ke cache perangkat.
+
+## Hemat penyimpanan D1 (v200)
+- Penyimpanan yang isinya sama persis dengan data aktif di server tidak lagi menulis salinan baru.
+- Riwayat cadangan di D1 dikurangi: 3 salinan terbaru + 1 per hari selama 7 hari (sebelumnya 10 + 30 hari); salinan darurat 2 (sebelumnya 5).
+- Data aktif tetap utuh dan permanen. Salinan lama yang melewati batas baru dihapus otomatis pada penyimpanan berikutnya.
+- Ruang yang dibebaskan di D1 dipakai ulang oleh data berikutnya; angka ukuran di dashboard bisa tidak langsung turun.
