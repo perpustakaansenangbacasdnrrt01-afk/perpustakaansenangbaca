@@ -50,6 +50,8 @@
   .report-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}.report-wide{grid-column:1/-1}.report-title{font-size:18px;margin:0}.print-line{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin:3px 0 14px}
   .signature-block{display:flex;justify-content:space-between;gap:24px;margin-top:36px;padding-top:8px}
   .signature-col{width:46%;text-align:center;font-size:13px;line-height:1.7;color:var(--ink)}
+  .signature-col{position:relative}
+  .signature-col .sig-img{position:absolute;left:50%;top:22px;height:122px;max-width:90%;object-fit:contain;transform:translateX(-50%);mix-blend-mode:multiply;pointer-events:none;background:#fff}
   .signature-col .sig-gap{height:56px}
   .signature-col .sig-name{font-weight:700}
   .empty{padding:35px;text-align:center;color:var(--muted)}.empty .big{font-size:40px;display:block;margin-bottom:10px}
@@ -447,6 +449,17 @@ html.sb-locked #sbLogin{display:flex}
               <div class="field"><label>NIP Koordinator</label><input id="signatureCoordinatorNip" placeholder="...................................."></div>
               <div class="field"><label>Jabatan Koordinator</label><input id="signatureCoordinatorTitle" placeholder="Koordinator"></div>
             </div>
+            <div class="form-grid" style="margin-top:12px">
+              <div class="field"><label>Tanda Tangan Kepala Sekolah</label>
+                <input type="file" id="sigHeadFile" accept="image/png,image/jpeg,image/webp" style="display:none">
+                <div id="sigHeadPreview" style="min-height:70px;border:1px dashed var(--border);border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center;padding:6px;margin-bottom:6px"><span class="muted">Belum ada tanda tangan.</span></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-soft" id="sigHeadBtn">⬆️ Unggah Tanda Tangan</button><button type="button" class="btn btn-outline" id="sigHeadDel" style="display:none">Hapus</button></div></div>
+              <div class="field"><label>Tanda Tangan Koordinator</label>
+                <input type="file" id="sigCoordFile" accept="image/png,image/jpeg,image/webp" style="display:none">
+                <div id="sigCoordPreview" style="min-height:70px;border:1px dashed var(--border);border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center;padding:6px;margin-bottom:6px"><span class="muted">Belum ada tanda tangan.</span></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-soft" id="sigCoordBtn">⬆️ Unggah Tanda Tangan</button><button type="button" class="btn btn-outline" id="sigCoordDel" style="display:none">Hapus</button></div></div>
+            </div>
+            <div class="muted" style="margin-top:6px;font-size:12px">Unggah foto/gambar tanda tangan (JPG/PNG). Latar otomatis dibuat putih dan tanda tangan tampil di atas tulisan jabatan, nama, dan NIP pada grafik dan Excel.</div>
             <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn btn-primary" id="saveSignatureData">Simpan Data Penandatangan</button></div>
           </div>
           </div>
@@ -4018,6 +4031,7 @@ function downloadChartPng(chartId,filename){
     ctx.fillText(sig.leftName,leftX,cy);ctx.fillText(sig.rightName,rightX,cy);cy+=sigRowH;
     ctx.font=fontNormal;
     ctx.fillText(sig.leftNip,leftX,cy);ctx.fillText(sig.rightNip,rightX,cy);
+    try{const sc=getSignatureConfig();drawSignaturesOnCanvas(ctx,sc,yOff+h*scale+sigPadTop+sigRowH,cy,leftX,rightX,out.width*0.46,scale)}catch(e){console.warn('Tanda tangan grafik gagal digambar:',e)}
     const safe=(filename||('Grafik_Kunjungan_'+todayISO()+'.png')).replace(/[\\/:*?"<>|]/g,'_');
     const startDownload=(href)=>{
       const a=document.createElement('a'); a.href=href; a.download=safe; a.rel='noopener';
@@ -4042,10 +4056,11 @@ function renderPagination(total){const p=document.getElementById('pagination');i
 function renderReport(){const data=filtered('report');const total=data.length;document.getElementById('rTotal').textContent=total;const rStart=document.getElementById('rStart').value,rEnd=document.getElementById('rEnd').value,rDate=document.getElementById('rDate').value;document.getElementById('rPeriod').textContent=rDate?fmtDate(rDate):(rStart||rEnd?`${rStart?fmtDate(rStart):'—'} s.d. ${rEnd?fmtDate(rEnd):'—'}`:'Semua data');document.getElementById('rPrintDate').textContent=fmtDate(todayISO());const cc=classCounts(data);renderSummaryTable('classReportBody',Object.entries(cc).filter(([,n])=>n>0),total,'Kelas');const pc=genericCounts(data,'purpose',PURPOSES);renderSummaryTable('purposeReportBody',Object.entries(pc),total,'Tujuan Kegiatan');const sc=genericCounts(data,'status',STATUSES);renderSummaryTable('statusReportBody',Object.entries(sc),total,'Status Pengunjung');renderSignatureBlock('reportSignatureBlock')}
 function renderSignatureBlock(containerId){
   const el=document.getElementById(containerId); if(!el)return;
-  const sig=signatureRows();
+  const sig=signatureRows();const sc=getSignatureConfig();
+  const sgImg=src=>(src&&src.indexOf('data:image/')===0)?`<img class="sig-img" alt="" src="${src}">`:'';
   el.innerHTML=`
-    <div class="signature-col"><div>${escapeHtml(sig.leftLine1)}</div><div>${escapeHtml(sig.leftLine2)}</div><div class="sig-gap"></div><div class="sig-name">${escapeHtml(sig.leftName)}</div><div>${escapeHtml(sig.leftNip)}</div></div>
-    <div class="signature-col"><div>${escapeHtml(sig.rightLine1)}</div><div>${escapeHtml(sig.rightLine2)}</div><div class="sig-gap"></div><div class="sig-name">${escapeHtml(sig.rightName)}</div><div>${escapeHtml(sig.rightNip)}</div></div>`;
+    <div class="signature-col">${sgImg(sc.headImg)}<div>${escapeHtml(sig.leftLine1)}</div><div>${escapeHtml(sig.leftLine2)}</div><div class="sig-gap"></div><div class="sig-name">${escapeHtml(sig.leftName)}</div><div>${escapeHtml(sig.leftNip)}</div></div>
+    <div class="signature-col">${sgImg(sc.coordinatorImg)}<div>${escapeHtml(sig.rightLine1)}</div><div>${escapeHtml(sig.rightLine2)}</div><div class="sig-gap"></div><div class="sig-name">${escapeHtml(sig.rightName)}</div><div>${escapeHtml(sig.rightNip)}</div></div>`;
 }
 function renderSummaryTable(id,entries,total,label){const body=document.getElementById(id);body.innerHTML=entries.length?entries.map(([k,n],i)=>`<tr><td>${i+1}</td><td>${escapeHtml(k)}</td><td>${n}</td><td>${pct(n,total)}</td></tr>`).join(''):`<tr><td colspan="4" class="empty">Belum ada data.</td></tr>`}
 function weeklyKey(iso){const d=new Date(iso+'T00:00:00');const first=new Date(d.getFullYear(),0,1);const day=Math.floor((d-first)/86400000);return `${d.getFullYear()}-M${String(Math.floor((day+d.getDay())/7)+1).padStart(2,'0')}`}
@@ -4401,9 +4416,12 @@ function getSignatureConfig(){
     headTitle:String(s.headTitle||DEFAULT_SIGNATURES.headTitle).trim()||DEFAULT_SIGNATURES.headTitle,
     coordinatorName:String(s.coordinatorName||DEFAULT_SIGNATURES.coordinatorName).trim()||DEFAULT_SIGNATURES.coordinatorName,
     coordinatorNip:String(s.coordinatorNip||DEFAULT_SIGNATURES.coordinatorNip).trim()||DEFAULT_SIGNATURES.coordinatorNip,
-    coordinatorTitle:String(s.coordinatorTitle||DEFAULT_SIGNATURES.coordinatorTitle).trim()||DEFAULT_SIGNATURES.coordinatorTitle
+    coordinatorTitle:String(s.coordinatorTitle||DEFAULT_SIGNATURES.coordinatorTitle).trim()||DEFAULT_SIGNATURES.coordinatorTitle,
+    headImg:(typeof s.headImg==='string'&&s.headImg.indexOf('data:image/')===0)?s.headImg:'',
+    coordinatorImg:(typeof s.coordinatorImg==='string'&&s.coordinatorImg.indexOf('data:image/')===0)?s.coordinatorImg:''
   };
 }
+(function(){const g=getSignatureConfig;getSignatureConfig=function(){const r=g();try{[r.headImg,r.coordinatorImg].forEach(u=>{if(u&&!sigReady(u))sigLoad(u)})}catch(e){}return r}})();
 // Baris ruang tanda tangan: kiri Kepala Sekolah, kanan Koordinator Perpustakaan.
 // Baris1: Mengetahui | Koordinator. Baris2: Kepala Sekolah | Perpustakaan.
 // Baris3-5: kosong (jarak 3 kali enter). Baris6: nama. Baris7: NIP.
@@ -4425,6 +4443,7 @@ function populateSignatureForm(){
   set('signatureCoordinatorName',s.coordinatorName);
   set('signatureCoordinatorNip',s.coordinatorNip);
   set('signatureCoordinatorTitle',s.coordinatorTitle);
+  try{refreshSignatureImages()}catch(e){}
 }
 function saveSignatureData(){
   const val=(id,fallback)=>{const v=(document.getElementById(id)?.value||'').trim();return v||fallback};
@@ -4434,12 +4453,168 @@ function saveSignatureData(){
     headTitle:val('signatureHeadTitle',DEFAULT_SIGNATURES.headTitle),
     coordinatorName:val('signatureCoordinatorName',DEFAULT_SIGNATURES.coordinatorName),
     coordinatorNip:val('signatureCoordinatorNip',DEFAULT_SIGNATURES.coordinatorNip),
-    coordinatorTitle:val('signatureCoordinatorTitle',DEFAULT_SIGNATURES.coordinatorTitle)
+    coordinatorTitle:val('signatureCoordinatorTitle',DEFAULT_SIGNATURES.coordinatorTitle),
+    headImg:getSignatureConfig().headImg,
+    coordinatorImg:getSignatureConfig().coordinatorImg
   };
   saveMasterState();
   populateSignatureForm();
   if(APP.page==='report')renderReport();
   showToast('Data penandatangan berhasil disimpan.');
+}
+
+// ===== Tanda tangan (gambar) Kepala Sekolah & Koordinator =====
+// Gambar diunggah di Kelola Data > Penandatangan, latarnya dijadikan putih, lalu ditampilkan di atas tulisan
+// jabatan, nama, dan NIP (tulisan tetap terlihat) pada laporan layar, grafik PNG, dan semua file Excel.
+const SIG_CACHE={};   // dataURL -> {img, w, h, alpha:dataURL PNG transparan}
+function sigLoad(src){
+  if(!src)return Promise.resolve(null);
+  if(SIG_CACHE[src]&&SIG_CACHE[src].alpha)return Promise.resolve(SIG_CACHE[src]);
+  return new Promise(resolve=>{
+    const img=new Image();
+    img.onerror=()=>resolve(null);
+    img.onload=()=>{
+      try{
+        const w=img.naturalWidth,h=img.naturalHeight;
+        const c=document.createElement('canvas');c.width=w;c.height=h;
+        const cx=c.getContext('2d');cx.drawImage(img,0,0);
+        const d=cx.getImageData(0,0,w,h),p=d.data;
+        // putih -> bening, tinta tetap berwarna (dipakai di Excel agar tulisan di bawah tanda tangan tetap terlihat)
+        for(let i=0;i<p.length;i+=4){
+          const mn=Math.min(p[i],p[i+1],p[i+2]),a=255-mn;
+          if(a<=0){p[i]=p[i+1]=p[i+2]=0;p[i+3]=0;continue}
+          p[i]=Math.max(0,Math.min(255,Math.round((p[i]-mn)*255/a)));
+          p[i+1]=Math.max(0,Math.min(255,Math.round((p[i+1]-mn)*255/a)));
+          p[i+2]=Math.max(0,Math.min(255,Math.round((p[i+2]-mn)*255/a)));
+          p[i+3]=a;
+        }
+        cx.putImageData(d,0,0);
+        SIG_CACHE[src]={img,w,h,alpha:c.toDataURL('image/png')};
+        resolve(SIG_CACHE[src]);
+      }catch(e){resolve(null)}
+    };
+    img.src=src;
+  });
+}
+function sigReady(src){return !!(src&&SIG_CACHE[src]&&SIG_CACHE[src].alpha)}
+function refreshSignatureImages(){
+  const s=getSignatureConfig();
+  [['Head',s.headImg],['Coord',s.coordinatorImg]].forEach(([k,src])=>{
+    const box=document.getElementById('sig'+k+'Preview'),del=document.getElementById('sig'+k+'Del');
+    if(box)box.innerHTML=src?'<img alt="Tanda tangan" style="max-width:100%;max-height:90px;object-fit:contain;background:#fff" src="'+src+'">':'<span class="muted">Belum ada tanda tangan.</span>';
+    if(del)del.style.display=src?'':'none';
+    if(src&&!sigReady(src))sigLoad(src);
+  });
+}
+// Foto/gambar tanda tangan -> latar putih bersih, dipotong rapi, ukuran dikecilkan (data URL).
+function processSignatureFile(file){
+  return new Promise((resolve,reject)=>{
+    const rd=new FileReader();
+    rd.onerror=()=>reject(new Error('Gagal membaca file gambar.'));
+    rd.onload=()=>{
+      const img=new Image();
+      img.onerror=()=>reject(new Error('File bukan gambar yang valid.'));
+      img.onload=()=>{
+        try{
+          const r0=Math.min(1,900/Math.max(img.width,img.height));
+          const w=Math.max(1,Math.round(img.width*r0)),h=Math.max(1,Math.round(img.height*r0));
+          const c=document.createElement('canvas');c.width=w;c.height=h;
+          const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,w,h);cx.drawImage(img,0,0,w,h);
+          const d=cx.getImageData(0,0,w,h),p=d.data,n=w*h;
+          // perkirakan warna kertas (latar) dari persentil terang, lalu putihkan
+          const hist=new Uint32Array(256);
+          for(let i=0;i<n;i++){hist[Math.round(0.299*p[i*4]+0.587*p[i*4+1]+0.114*p[i*4+2])]++}
+          let acc=0,bg=255;const target=n*0.4;
+          for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=target){bg=v;break}}
+          bg=Math.max(120,bg);const f=255/bg;
+          let x0=w,y0=h,x1=-1,y1=-1;
+          for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){
+            const i=(y*w+xx)*4;
+            let r=Math.min(255,p[i]*f),g=Math.min(255,p[i+1]*f),b=Math.min(255,p[i+2]*f);
+            const lum=0.299*r+0.587*g+0.114*b;
+            const t=Math.max(0,Math.min(1,(lum-205)/(238-205)));
+            r+=(255-r)*t;g+=(255-g)*t;b+=(255-b)*t;
+            p[i]=r;p[i+1]=g;p[i+2]=b;p[i+3]=255;
+            if(t<1){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(y<y0)y0=y;if(y>y1)y1=y}
+          }
+          if(x1<0||(x1-x0)<4||(y1-y0)<4){reject(new Error('Tanda tangan tidak terdeteksi pada gambar. Gunakan gambar dengan tinta yang jelas.'));return}
+          cx.putImageData(d,0,0);
+          const pad=6;x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);
+          const cw=x1-x0+1,ch=y1-y0+1,r1=Math.min(1,600/cw,300/ch);
+          const ow=Math.max(1,Math.round(cw*r1)),oh=Math.max(1,Math.round(ch*r1));
+          const o=document.createElement('canvas');o.width=ow;o.height=oh;
+          const ox=o.getContext('2d');ox.fillStyle='#fff';ox.fillRect(0,0,ow,oh);
+          ox.imageSmoothingQuality='high';ox.drawImage(c,x0,y0,cw,ch,0,0,ow,oh);
+          let out=o.toDataURL('image/png');
+          if(out.length>400000)out=o.toDataURL('image/jpeg',0.9);
+          resolve(out);
+        }catch(e){reject(e)}
+      };
+      img.src=rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+async function importSignatureFile(file,which){
+  if(!file||!/^image\//.test(file.type)){showToast('Pilih file gambar (JPG atau PNG).','error');return}
+  try{
+    const url=await processSignatureFile(file);
+    const cur=getSignatureConfig();
+    MASTER.signatures={...cur,[which==='head'?'headImg':'coordinatorImg']:url};
+    saveMasterState();
+    await sigLoad(url);
+    refreshSignatureImages();
+    if(APP.page==='report')renderReport();
+    showToast('Tanda tangan berhasil diunggah. Latar otomatis putih.','success');
+  }catch(err){console.error(err);showToast('Gagal mengunggah tanda tangan: '+((err&&err.message)||'file tidak valid'),'error')}
+}
+function removeSignatureImage(which){
+  const cur=getSignatureConfig();
+  MASTER.signatures={...cur,[which==='head'?'headImg':'coordinatorImg']:''};
+  saveMasterState();refreshSignatureImages();
+  if(APP.page==='report')renderReport();
+  showToast('Tanda tangan dihapus.');
+}
+function bindSignatureUpload(){
+  [['sigHeadFile','sigHeadBtn','sigHeadDel','head'],['sigCoordFile','sigCoordBtn','sigCoordDel','coord']].forEach(([f,b,d,w])=>{
+    const fi=document.getElementById(f),bt=document.getElementById(b),dl=document.getElementById(d);
+    if(!fi||!bt)return;
+    bt.addEventListener('click',()=>fi.click());
+    fi.addEventListener('change',e=>{const file=e.target.files&&e.target.files[0];e.target.value='';if(file)importSignatureFile(file,w)});
+    if(dl)dl.addEventListener('click',()=>removeSignatureImage(w));
+  });
+}
+// Kanvas grafik: area dari baris jabatan (Kepala Sekolah / Perpustakaan) sampai NIP, mode multiply
+// sehingga latar putih tidak menutupi tulisan di bawahnya.
+function drawSignaturesOnCanvas(ctx,sig,yLine2,yNip,leftX,rightX,colW,scale){
+  const y1=yLine2-16*scale,y2=yNip+8*scale,bh=y2-y1;
+  [[sig.headImg,leftX],[sig.coordinatorImg,rightX]].forEach(([src,cx])=>{
+    const e=src&&SIG_CACHE[src];if(!e||!e.img)return;
+    const k=Math.min(colW*0.8/e.w,bh/e.h),dw=e.w*k,dh=e.h*k;
+    ctx.save();ctx.globalCompositeOperation='multiply';
+    ctx.drawImage(e.img,cx-dw/2,y1+(bh-dh)/2,dw,dh);
+    ctx.restore();
+  });
+}
+// Excel (ExcelJS): PNG transparan di atas sel jabatan - nama - NIP; teks di sel tetap terbaca.
+function addSignatureImagesExcelJS(ws,line2,nipRow,leftEnd,rightStart,colCount,sig){
+  try{
+    const colPx=i=>{const w=ws.getColumn(i).width;return Math.round((w&&w>0?w:8.43)*7+5)};
+    const rowPx=r=>{const h=ws.getRow(r).height;return Math.round((h&&h>0?h:15)*96/72)};
+    let blockH=0;for(let r=line2;r<=nipRow;r++)blockH+=rowPx(r);
+    [[sig.headImg,1,leftEnd],[sig.coordinatorImg,rightStart,colCount]].forEach(([src,c1,c2])=>{
+      const e=src&&SIG_CACHE[src];if(!e||!e.alpha||c2<c1)return;
+      let gw=0;for(let i=c1;i<=c2;i++)gw+=colPx(i);
+      const k=Math.min(gw*0.85/e.w,blockH*0.95/e.h),iw=Math.round(e.w*k),ih=Math.round(e.h*k);
+      if(iw<4||ih<4)return;
+      let offX=(gw-iw)/2,col=c1-1;
+      for(let i=c1;i<=c2;i++){const wpx=colPx(i);if(offX<wpx){col=(i-1)+offX/wpx;break}offX-=wpx}
+      let offY=(blockH-ih)/2,row=line2-1;
+      for(let r=line2;r<=nipRow;r++){const hpx=rowPx(r);if(offY<hpx){row=(r-1)+offY/hpx;break}offY-=hpx}
+      const id=ws.workbook.addImage({base64:e.alpha,extension:'png'});
+      ws.addImage(id,{tl:{col,row},ext:{width:iw,height:ih},editAs:'oneCell'});
+    });
+  }catch(err){console.warn('Gagal menambahkan tanda tangan ke Excel:',err)}
 }
 function colLetter(n){let s='';while(n>0){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=Math.floor((n-1)/26)}return s}
 // Menambahkan ruang tanda tangan (ExcelJS) di bawah baris data terakhir suatu sheet.
@@ -4460,6 +4635,7 @@ function addSignatureBlockExcelJS(ws,lastDataRow,colCount){
   put(line2,sig.leftLine2,sig.rightLine2,false);
   put(nameRow,sig.leftName,sig.rightName,true);
   put(nipRow,sig.leftNip,sig.rightNip,false);
+  addSignatureImagesExcelJS(ws,line2,nipRow,leftEnd,rightStart,colCount,getSignatureConfig());
   return nipRow;
 }
 const DEFAULT_LOGO_HERO='logo_perpustakaan_dashboard.png';
@@ -6049,7 +6225,7 @@ async function restoreBackup(file){
   finally{restoreBusy--}
 }
 
-function bindMasterEvents(){document.querySelectorAll('[data-master-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-master-tab]').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.master-pane').forEach(x=>x.classList.remove('active'));btn.classList.add('active');document.getElementById('master-'+btn.dataset.masterTab+'-pane').classList.add('active');if(btn.dataset.masterTab==='books')renderBookMasterTable();if(btn.dataset.masterTab==='people')renderPeopleMasterTable();if(btn.dataset.masterTab==='items')renderItemMasterTable();if(btn.dataset.masterTab==='students')renderStudentMasterTable();}));document.getElementById('addClassMaster').addEventListener('click',addClassMaster);document.getElementById('renameClassMaster').addEventListener('click',renameClassMaster);document.getElementById('deleteClassMaster').addEventListener('click',deleteClassMaster);document.getElementById('studentMasterSearch')?.addEventListener('input',renderStudentMasterTable);document.getElementById('studentMasterClassFilter')?.addEventListener('change',renderStudentMasterTable);document.getElementById('addStudentMaster')?.addEventListener('click',addStudentMaster);document.getElementById('addBookMaster').addEventListener('click',addBookMaster);document.getElementById('bookMasterSearch').addEventListener('input',()=>{masterBookPage=1;renderBookMasterTable()});document.getElementById('addPersonMaster')?.addEventListener('click',addPersonMaster);document.getElementById('peopleMasterSearch')?.addEventListener('input',renderPeopleMasterTable);document.getElementById('saveSignatureData')?.addEventListener('click',saveSignatureData);document.getElementById('downloadBackupBtn').addEventListener('click',downloadBackup);document.getElementById('restoreBackupBtn').addEventListener('click',()=>document.getElementById('restoreBackupFile').click());document.getElementById('restoreBackupFile').addEventListener('change',e=>{const f=e.target.files?.[0];const label=document.getElementById('restoreBackupFileName');if(label)label.textContent=f?`File dipilih: ${f.name}`:'Belum ada file backup dipilih.';if(f)restoreBackup(f)});document.getElementById('addItemMaster').addEventListener('click',addItemMaster);document.getElementById('itemImportBtn').addEventListener('click',()=>document.getElementById('itemImportFile').click());document.getElementById('itemImportFile').addEventListener('change',e=>{const f=e.target.files?.[0];if(f){document.getElementById('itemImportName').textContent=`File dipilih: ${f.name}`;importItemExcel(f)}});document.getElementById('itemTemplateBtn').addEventListener('click',()=>downloadItemExcel(true));document.getElementById('itemDownloadBtn').addEventListener('click',()=>downloadItemExcel(false));document.getElementById('logoImportBtn').addEventListener('click',()=>document.getElementById('logoImportFile').click());document.getElementById('logoImportFile').addEventListener('change',e=>{const f=e.target.files?.[0];if(f)importLogoFile(f);e.target.value='';});document.getElementById('logoResetBtn').addEventListener('click',()=>{if(confirm('Kembalikan ke logo bawaan perpustakaan?'))resetLibraryLogo();});}
+function bindMasterEvents(){document.querySelectorAll('[data-master-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-master-tab]').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.master-pane').forEach(x=>x.classList.remove('active'));btn.classList.add('active');document.getElementById('master-'+btn.dataset.masterTab+'-pane').classList.add('active');if(btn.dataset.masterTab==='books')renderBookMasterTable();if(btn.dataset.masterTab==='people')renderPeopleMasterTable();if(btn.dataset.masterTab==='items')renderItemMasterTable();if(btn.dataset.masterTab==='students')renderStudentMasterTable();}));document.getElementById('addClassMaster').addEventListener('click',addClassMaster);document.getElementById('renameClassMaster').addEventListener('click',renameClassMaster);document.getElementById('deleteClassMaster').addEventListener('click',deleteClassMaster);document.getElementById('studentMasterSearch')?.addEventListener('input',renderStudentMasterTable);document.getElementById('studentMasterClassFilter')?.addEventListener('change',renderStudentMasterTable);document.getElementById('addStudentMaster')?.addEventListener('click',addStudentMaster);document.getElementById('addBookMaster').addEventListener('click',addBookMaster);document.getElementById('bookMasterSearch').addEventListener('input',()=>{masterBookPage=1;renderBookMasterTable()});document.getElementById('addPersonMaster')?.addEventListener('click',addPersonMaster);document.getElementById('peopleMasterSearch')?.addEventListener('input',renderPeopleMasterTable);document.getElementById('saveSignatureData')?.addEventListener('click',saveSignatureData);try{bindSignatureUpload()}catch(e){}document.getElementById('downloadBackupBtn').addEventListener('click',downloadBackup);document.getElementById('restoreBackupBtn').addEventListener('click',()=>document.getElementById('restoreBackupFile').click());document.getElementById('restoreBackupFile').addEventListener('change',e=>{const f=e.target.files?.[0];const label=document.getElementById('restoreBackupFileName');if(label)label.textContent=f?`File dipilih: ${f.name}`:'Belum ada file backup dipilih.';if(f)restoreBackup(f)});document.getElementById('addItemMaster').addEventListener('click',addItemMaster);document.getElementById('itemImportBtn').addEventListener('click',()=>document.getElementById('itemImportFile').click());document.getElementById('itemImportFile').addEventListener('change',e=>{const f=e.target.files?.[0];if(f){document.getElementById('itemImportName').textContent=`File dipilih: ${f.name}`;importItemExcel(f)}});document.getElementById('itemTemplateBtn').addEventListener('click',()=>downloadItemExcel(true));document.getElementById('itemDownloadBtn').addEventListener('click',()=>downloadItemExcel(false));document.getElementById('logoImportBtn').addEventListener('click',()=>document.getElementById('logoImportFile').click());document.getElementById('logoImportFile').addEventListener('change',e=>{const f=e.target.files?.[0];if(f)importLogoFile(f);e.target.value='';});document.getElementById('logoResetBtn').addEventListener('click',()=>{if(confirm('Kembalikan ke logo bawaan perpustakaan?'))resetLibraryLogo();});}
 
 function loadBookCatalog(){try{const el=document.getElementById('bookCatalogData');if(!el)throw new Error('Katalog buku tidak ditemukan');const raw=el.content?el.content.textContent:el.textContent;const lines=String(raw).replace(/\r/g,'').split('\n').map(s=>s.trimEnd()).filter(Boolean);const parsed=lines.slice(1).map(line=>{const p=line.split('\t');return normalizeBookRecord({title:p[1],author:p[2],volume:p[3],quantity:p[4],place:p[5],publisher:p[6],year:p[7],classification:p[8],isbn:p[9],physical:p[10]})}).filter(b=>b.title);BOOKS.splice(0,BOOKS.length,...parsed);console.log('Katalog buku dimuat:',BOOKS.length);}catch(e){console.error('Gagal memuat katalog buku',e);}}
 
@@ -6386,6 +6562,14 @@ function accumulateStudent(person,purpose){
   return true;
 }
 
+// ---------- Sesi "Membaca Buku": pilihan tujuan dipakai ulang untuk murid/pengunjung berikutnya ----------
+// Setelah "Membaca Buku" dipilih, scan kartu berikutnya langsung memakai tujuan itu (dialog pilihan tidak muncul)
+// selama kelasnya sama dan jeda dari scan kartu / label buku terakhir belum melebihi 20 menit.
+// Kelas berbeda atau jeda > 20 menit -> dialog pilihan Membaca Buku / Meminjam Buku muncul lagi.
+const READ_SESSION_MS=20*60*1000;
+let readSession=null;   // {ctx, at}
+const scanCtx=p=>String(p.status||'')+'|'+(p.status==='Murid'?String(p.cls||''):'');
+function touchReadSession(){if(readSession)readSession.at=Date.now()}
 let lastKey='',lastAt=0,lastBad='',lastBadAt=0;
 async function handleScan(text,source){
   const parsed=parseCard(text);
@@ -6410,12 +6594,19 @@ async function handleScan(text,source){
   const last=lastLoanEvent(visits,person);
   const purpose=(last&&last.purpose===P_BORROW)?P_RETURN:P_BORROW;
   window.__scanVisits=visits;   // v161: dipakai untuk mengisi judul buku pengembalian
+  // sesi Membaca Buku: masih berlaku bila kelas sama dan jeda dari scan terakhir <= 20 menit
+  const keepRead=!!(readSession&&readSession.ctx===scanCtx(person)&&(Date.now()-readSession.at)<=READ_SESSION_MS);
+  if(!keepRead)readSession=null;else touchReadSession();
   if(person.status==='Murid'&&canAccumulate()){   // v160
     // v165: murid berikutnya (scan pertama) mengikuti tujuan yang sudah dipilih pada form (Membaca / Meminjam)
     const cur=$('purpose').value;
     return accumulateStudent(person,(purpose===P_BORROW&&(cur===P_READ||cur===P_BORROW))?cur:purpose);
   }
   // v165: scan pertama (belum ada pinjaman yang harus dikembalikan) -> pilih tujuan kegiatan: Membaca Buku / Meminjam Buku
+  if(purpose===P_BORROW&&keepRead){
+    // sudah memilih Membaca Buku sebelumnya (kelas sama, jeda <= 20 menit) -> langsung Membaca Buku tanpa dialog
+    return proceedScan(person,P_READ,last,visits,true);
+  }
   if(purpose===P_BORROW){
     // dialog dibuka sesaat kemudian agar tidak ikut tertutup oleh penutupan jendela scan kamera/manual
     setTimeout(()=>askPurpose(person,visits,last),60);
@@ -6438,15 +6629,15 @@ function askPurpose(person,visits,last){
       <button class="btn btn-primary" type="button" id="choiceRead" style="padding:16px;font-size:16px">📖 Membaca Buku</button>
       <button class="btn btn-primary" type="button" id="choiceBorrow" style="padding:16px;font-size:16px">📚 Meminjam Buku</button>
     </div>
-    <div class="muted" style="margin-top:10px;font-size:13px">Bila memilih Meminjam Buku, scan kartu berikutnya otomatis menjadi Mengembalikan Buku.</div>
+    <div class="muted" style="margin-top:10px;font-size:13px">Bila memilih Meminjam Buku, scan kartu berikutnya otomatis menjadi Mengembalikan Buku. Bila memilih Membaca Buku, anak berikutnya di kelas yang sama otomatis Membaca Buku (pilihan muncul lagi bila kelas berbeda atau jeda lebih dari 20 menit).</div>
     <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn btn-outline" type="button" id="choiceCancel">Batal</button></div>`);
-  const pick=purpose=>{closeModal();proceedScan(person,purpose,last,visits)};
+  const pick=purpose=>{closeModal();readSession=(purpose===P_READ)?{ctx:scanCtx(person),at:Date.now()}:null;proceedScan(person,purpose,last,visits)};
   $('choiceRead').addEventListener('click',()=>pick(P_READ));
   $('choiceBorrow').addEventListener('click',()=>pick(P_BORROW));
   $('choiceCancel').addEventListener('click',()=>{closeModal();setInfo('')});
 }
 
-function proceedScan(person,purpose,last,visits){
+function proceedScan(person,purpose,last,visits,autoRead){
   // v161: scan kedua (Mengembalikan Buku) -> judul buku yang masih dipinjam terisi otomatis
   let titles=[],loanNote='';
   if(purpose===P_RETURN){
@@ -6464,7 +6655,7 @@ function proceedScan(person,purpose,last,visits){
   if(person.__cls&&person.status==='Guru'){$('className').value=person.__cls;comboSyncAll();if(typeof updateTeacherStudentUI==='function')updateTeacherStudentUI()}
   const why=purpose===P_RETURN
     ?`Scan kedua — terakhir meminjam pada ${fmtDate(last.date)}${last.time?' '+last.time:''}.`
-    :(purpose===P_BORROW?`Scan kartu berikutnya otomatis Mengembalikan Buku.`:``);
+    :(purpose===P_BORROW?`Scan kartu berikutnya otomatis Mengembalikan Buku.`:(autoRead?`Mengikuti pilihan sebelumnya (kelas sama, jeda kurang dari 20 menit).`:``));
   setInfo(`🪪 <b>${escapeHtml(person.name)}</b> • ${escapeHtml(person.status)}${person.kelas?' '+escapeHtml(person.kelas):''} • ${escapeHtml(person.no)}<br>Tujuan ${purpose===P_RETURN?'otomatis':'kegiatan'}: <b>${purpose}</b>. ${why}${loanNote} ${titles.length?'Periksa judul lalu klik':'Isi <b>judul buku</b> lalu klik'} <b>Simpan Data</b>. (Tujuan bisa diubah manual bila perlu.)`);
   toast(`${person.name} — ${purpose}`,'success');
   return true;
@@ -6518,6 +6709,7 @@ async function processBookLabel(bk,source){
   const now=Date.now();
   if(bk.acc===lastLabelAcc&&now-lastLabelAt<1500)return true;   // pembacaan ganda dari satu kali scan
   lastLabelAcc=bk.acc;lastLabelAt=now;
+  touchReadSession();   // scan label buku ikut memperpanjang sesi Membaca Buku (jeda 20 menit)
   const warn=m=>{toast(m,'error');setInfo('⚠️ '+escapeHtml(m),true);return true};
   if(choiceOpen())return warn('Pilih dulu tujuan kegiatan (Membaca Buku atau Meminjam Buku) untuk kartu yang baru di-scan, lalu scan label buku.');   // v165
   if(APP.page!=='input')go('input');
