@@ -202,7 +202,7 @@ html.sb-locked #sbLogin{display:flex}
       <button data-page="master"><span class="nav-icon">⚙️</span><span>Kelola Data</span></button>
       <button data-page="backup"><span class="nav-icon">💾</span><span>Backup Data</span></button>
     </nav>
-    <button id="sbInstall" type="button" hidden>💻 Pasang di PC/Laptop</button>
+    <button id="sbInstall" type="button" hidden>📲 Pasang Aplikasi</button>
     <script>
     (function(){
       var btn=document.getElementById('sbInstall'),dp=null;
@@ -212,7 +212,7 @@ html.sb-locked #sbLogin{display:flex}
       window.addEventListener('appinstalled',function(){dp=null;btn.hidden=true});
       btn.onclick=function(){
         if(dp){dp.prompt();dp.userChoice.finally(function(){dp=null});return}
-        alert('Cara memasang aplikasi di PC/Laptop:\n\n• Google Chrome / Microsoft Edge: klik ikon "Pasang" (layar dengan tanda panah) di sebelah kanan kolom alamat, atau menu ⋮ > "Simpan dan bagikan" > "Instal Perpustakaan Senang Baca" (Edge: menu ⋯ > Aplikasi > "Instal situs ini sebagai aplikasi").\n• Buka aplikasi lewat alamat https (bukan file yang dibuka langsung), lalu login terlebih dahulu.\n• Jika sudah terpasang, buka dari ikon di Desktop / menu Start.\n• Firefox dan Safari di PC belum mendukung pemasangan aplikasi; gunakan Chrome atau Edge.');
+        alert('Cara memasang aplikasi:\n\nDi HP Android (Chrome): ketuk menu ⋮ > "Instal aplikasi" atau "Tambahkan ke layar utama". Jika pilihan Instal belum muncul, tutup lalu buka kembali alamat aplikasi ini, tunggu beberapa detik, dan coba lagi.\n\nDi PC/Laptop:\n• Google Chrome / Microsoft Edge: klik ikon "Pasang" (layar dengan tanda panah) di sebelah kanan kolom alamat, atau menu ⋮ > "Simpan dan bagikan" > "Instal Perpustakaan Senang Baca" (Edge: menu ⋯ > Aplikasi > "Instal situs ini sebagai aplikasi").\n• Buka aplikasi lewat alamat https (bukan file yang dibuka langsung), lalu login terlebih dahulu.\n• Jika sudah terpasang, buka dari ikon di Desktop / menu Start.\n• Firefox dan Safari di PC belum mendukung pemasangan aplikasi; gunakan Chrome atau Edge.');
       };
     })();
     </script>
@@ -4507,9 +4507,9 @@ async function updateAppIconFromLogo(logoSrc){
     const manifestObj={
       name:'Perpustakaan Senang Baca SDN Rorotan 01',
       short_name:'Senang Baca',
-      id:new URL('./index.html',location.href).href,
-      start_url:new URL('./index.html',location.href).href,
-      scope:new URL('./',location.href).href,
+      id:new URL('/',location.href).href,
+      start_url:new URL('/',location.href).href,
+      scope:new URL('/',location.href).href,
       display:'standalone',
       background_color:'#f0fdf4',
       theme_color:'#166534',

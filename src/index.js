@@ -172,7 +172,7 @@ const DEFAULT_USERNAME = 'senangbaca';
 const DEFAULT_PASSWORD = '20100677';
 const COOKIE = 'sb_session', SESSION_DAYS = 30;
 // File tanpa data pribadi yang boleh dibuka sebelum login (ikon, manifest, logo untuk halaman login).
-const PUBLIC_FILES = new Set(['/manifest.webmanifest', '/logo_perpustakaan.jpg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-48.png', '/icon.ico', '/favicon.ico']);
+const PUBLIC_FILES = new Set(['/manifest.webmanifest', '/sw.js', '/logo_perpustakaan.jpg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-48.png', '/icon.ico', '/favicon.ico']);
 
 const enc = new TextEncoder();
 function sameText(a, b) {
@@ -203,6 +203,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 function loginPage(error) {
   const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Masuk — Perpustakaan Senang Baca</title><meta name="robots" content="noindex">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#166534"><link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#e0f2fe,#f0fdf4);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a;padding:16px}
 .card{width:100%;max-width:380px;background:#fff;border-radius:18px;box-shadow:0 10px 30px rgba(15,23,42,.12);padding:28px 24px}
@@ -212,6 +213,7 @@ label{display:block;font-size:13px;font-weight:600;margin:12px 0 5px}
 input{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px}input:focus{outline:2px solid #38bdf8;border-color:#38bdf8}
 .pw{position:relative}.pw button{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:#0369a1;font-size:12px;cursor:pointer;padding:6px}
 .btn{width:100%;margin-top:18px;padding:12px;border:0;border-radius:10px;background:#0284c7;color:#fff;font-size:15px;font-weight:700;cursor:pointer}.btn:hover{background:#0369a1}
+.inst{display:none;width:100%;margin-top:10px;padding:11px;border:1px solid #166534;border-radius:10px;background:#fff;color:#166534;font-size:14px;font-weight:700;cursor:pointer}
 .err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:9px 11px;font-size:13px;margin-bottom:6px}
 </style></head><body><form class="card" method="post" action="/__login" autocomplete="on">
 <img class="logo" src="/logo_perpustakaan.jpg" alt="Logo">
@@ -219,7 +221,15 @@ input{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;f
 ${error ? '<div class="err" role="alert">' + esc(error) + '</div>' : ''}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
 <label for="p">Kata sandi</label><div class="pw"><input id="p" name="password" type="password" autocomplete="current-password" required><button type="button" onclick="var i=document.getElementById('p');var s=i.type==='password';i.type=s?'text':'password';this.textContent=s?'Sembunyikan':'Tampilkan'">Tampilkan</button></div>
-<button class="btn" type="submit">Masuk</button></form></body></html>`;
+<button class="btn" type="submit">Masuk</button><button class="inst" id="sbInst" type="button">📲 Pasang aplikasi di HP</button></form>
+<script>
+(function(){var b=document.getElementById('sbInst'),dp=null;
+if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js?v=110',{updateViaCache:'none'}).catch(function(){})}
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();dp=e;b.style.display='block'});
+window.addEventListener('appinstalled',function(){dp=null;b.style.display='none'});
+b.onclick=function(){if(dp){dp.prompt();dp.userChoice.then(function(){dp=null;b.style.display='none'})}};
+})();
+</script></body></html>`;
   return new Response(html, { status: error ? 401 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 async function handleLogin(request, env, secure) {
