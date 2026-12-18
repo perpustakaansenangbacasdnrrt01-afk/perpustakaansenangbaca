@@ -4,7 +4,9 @@ Aplikasi kunjungan perpustakaan. Berjalan di Cloudflare (Worker + Static Assets)
 **permanen** di database Cloudflare D1, sehingga HP dan komputer yang login dengan akun yang sama
 melihat data yang sama (tersinkronisasi otomatis).
 
-Login bawaan: username `senangbaca`, kata sandi `20100677`.
+Login bawaan (username sama: `senangbaca`):
+- kata sandi `admin` -> Admin: semua menu.
+- kata sandi `20100677` -> Petugas: menu Data Kunjungan, Laporan, Kelola Data, dan Backup Data tidak tampil.
 
 ## Struktur repositori (harus persis begini, di bagian paling atas/root)
     wrangler.jsonc     <- pengaturan Cloudflare (database D1 dibuat otomatis)
@@ -21,7 +23,7 @@ Login bawaan: username `senangbaca`, kata sandi `20100677`.
 Setiap kali file di GitHub diubah, Cloudflare otomatis deploy ulang. Data di D1 tidak terhapus.
 
 ## Ganti username / kata sandi (opsional)
-Workers > senangbaca > Settings > Variables and secrets > tambah `APP_USERNAME` dan `APP_PASSWORD`, lalu deploy ulang.
+Workers > senangbaca > Settings > Variables and secrets > tambah `APP_USERNAME`, `APP_PASSWORD` (petugas) dan `APP_ADMIN_PASSWORD` (admin), lalu deploy ulang.
 
 ## Pasang di PC / Laptop
 Buka alamat aplikasi di Google Chrome atau Microsoft Edge, login, lalu klik tombol **💻 Pasang di PC/Laptop** di menu samping
@@ -53,3 +55,15 @@ Service worker v199 juga tidak lagi menyimpan file unduhan (PDF, Excel, ZIP, CSV
 - Riwayat cadangan di D1 dikurangi: 3 salinan terbaru + 1 per hari selama 7 hari (sebelumnya 10 + 30 hari); salinan darurat 2 (sebelumnya 5).
 - Data aktif tetap utuh dan permanen. Salinan lama yang melewati batas baru dihapus otomatis pada penyimpanan berikutnya.
 - Ruang yang dibebaskan di D1 dipakai ulang oleh data berikutnya; angka ukuran di dashboard bisa tidak langsung turun.
+
+## Menu Riwayat untuk petugas (v206)
+Login petugas (kata sandi `20100677`): menu **Statistik** tidak tampil dan diganti menu **Riwayat** (daftar kunjungan terbaru, hanya lihat,
+dengan pencarian nama, tanggal, dan status). Admin tetap melihat menu Statistik dan tidak melihat menu Riwayat. Fitur lain tidak berubah.
+Urutan menu petugas: Dashboard | Daftar Kunjungan | Riwayat.
+
+## Tambah data di bagian bawah (v207)
+Kelola Data: murid baru dan barang baru kini ditambahkan di bagian paling bawah daftar (sebelumnya di paling atas). Guru/tenaga kependidikan
+baru tetap di bagian bawah kelompok statusnya. No. Anggota yang sudah ada tidak berubah. Pengaturan lain tidak diubah.
+
+## Menu Laporan untuk petugas (v208)
+Login petugas (kata sandi `20100677`): menu **Laporan** (beserta tombol "Buka Rekap" di Dashboard) tidak tampil. Login admin tetap menampilkan semua menu. Fitur lain tidak diubah.

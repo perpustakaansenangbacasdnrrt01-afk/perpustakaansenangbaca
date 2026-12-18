@@ -1,7 +1,8 @@
 // Perpustakaan Senang Baca SDN Rorotan 01 - Cloudflare Worker + Static Assets (folder public/)
 // Menyediakan login, /api/state, /api/rescue, /api/history, /api/health dan menyimpan data PERMANEN di Cloudflare D1.
 // Binding (diatur di wrangler.jsonc):  DB = database D1,  ASSETS = file statis di folder public/.
-// Login: username senangbaca / kata sandi 20100677 (bawaan). Opsional ganti lewat variabel APP_USERNAME dan APP_PASSWORD.
+// Login: username senangbaca. Kata sandi admin = semua menu; kata sandi 20100677 = petugas (tanpa Data Kunjungan & Kelola Data).
+// Opsional ganti lewat variabel APP_USERNAME, APP_PASSWORD (petugas) dan APP_ADMIN_PASSWORD (admin).
 //
 // Cara simpan: seluruh data (JSON) dipotong menjadi beberapa baris "chunk" (batas baris D1 = 2 MB) dan ditulis sebagai
 // satu "generasi" baru. Penunjuk generasi aktif (pb_meta) diganti secara atomik dengan pengecekan revisi (anti tabrakan).
@@ -169,7 +170,8 @@ async function handleRescue(db, request) {
 // Halaman login ada di dalam aplikasi. Username & kata sandi bawaan di bawah; dapat diganti lewat
 // Workers > Settings > Variables and secrets: APP_USERNAME dan APP_PASSWORD (lalu deploy ulang).
 const DEFAULT_USERNAME = 'senangbaca';
-const DEFAULT_PASSWORD = '20100677';
+const DEFAULT_PASSWORD = '20100677';   // level Petugas: menu Data Kunjungan & Kelola Data tidak tampil
+const DEFAULT_ADMIN_PASSWORD = 'admin';  // level Admin: semua menu (ganti lewat variabel APP_ADMIN_PASSWORD)
 const COOKIE = 'sb_session', SESSION_DAYS = 30;
 // File tanpa data pribadi yang boleh dibuka sebelum login (ikon, manifest, logo untuk halaman login).
 const PUBLIC_FILES = new Set(['/manifest.webmanifest', '/sw.js', '/logo_perpustakaan.jpg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-48.png', '/icon.ico', '/favicon.ico']);
@@ -181,20 +183,22 @@ function sameText(a, b) {
   for (let k = 0; k < a.length; k++) diff |= a.charCodeAt(k) ^ b.charCodeAt(k % (b.length || 1));
   return diff === 0;
 }
-const creds = env => ({ user: env.APP_USERNAME || DEFAULT_USERNAME, pw: env.APP_PASSWORD || DEFAULT_PASSWORD });
+const creds = env => ({ user: env.APP_USERNAME || DEFAULT_USERNAME, pw: env.APP_PASSWORD || DEFAULT_PASSWORD, adminPw: env.APP_ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD });
 async function sign(env, text) {
-  const { user, pw } = creds(env);
-  const key = await crypto.subtle.importKey('raw', enc.encode('sb|' + user + '|' + pw + '|' + (env.SESSION_SECRET || '')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const { user, pw, adminPw } = creds(env);
+  const key = await crypto.subtle.importKey('raw', enc.encode('sb2|' + user + '|' + pw + '|' + adminPw + '|' + (env.SESSION_SECRET || '')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(text)));
   return Array.from(sig).map(x => x.toString(16).padStart(2, '0')).join('');
 }
-async function makeSession(env) { const exp = String(Date.now() + SESSION_DAYS * 86400000); return exp + '.' + await sign(env, exp); }
-async function hasSession(request, env) {
+// Sesi berisi peran: "admin" (semua menu) atau "petugas" (tanpa Data Kunjungan & Kelola Data).
+async function makeSession(env, role) { const exp = String(Date.now() + SESSION_DAYS * 86400000); return exp + '.' + role + '.' + await sign(env, exp + '|' + role); }
+// Mengembalikan peran ("admin" / "petugas") bila sesi sah, atau '' bila tidak ada sesi sah.
+async function sessionRole(request, env) {
   const m = (request.headers.get('Cookie') || '').match(new RegExp('(?:^|;\\s*)' + COOKIE + '=([^;]+)'));
-  if (!m) return false;
-  const [exp, sig] = m[1].split('.');
-  if (!exp || !sig || !(Number(exp) > Date.now())) return false;
-  return sameText(sig, await sign(env, exp));
+  if (!m) return '';
+  const [exp, role, sig] = m[1].split('.');
+  if (!exp || !sig || (role !== 'admin' && role !== 'petugas') || !(Number(exp) > Date.now())) return '';
+  return sameText(sig, await sign(env, exp + '|' + role)) ? role : '';
 }
 function cookieHeader(value, maxAge, secure) {
   return COOKIE + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : '');
@@ -235,12 +239,16 @@ b.onclick=function(){if(dp){dp.prompt();dp.userChoice.then(function(){dp=null;b.
 async function handleLogin(request, env, secure) {
   let username = '', password = '';
   try { const f = await request.formData(); username = String(f.get('username') || '').trim(); password = String(f.get('password') || ''); } catch (e) { /* kosong */ }
-  const { user, pw } = creds(env);
-  const ok = sameText(username, user) & sameText(password, pw);
+  const { user, pw, adminPw } = creds(env);
+  const userOk = sameText(username, user);
+  const isAdmin = userOk & sameText(password, adminPw);
+  const isPetugas = userOk & sameText(password, pw);
+  const role = isAdmin ? 'admin' : (isPetugas ? 'petugas' : '');
+  const ok = !!role;
   const viaFetch = request.headers.get('X-Requested-With') === 'fetch';
   if (!ok) { await new Promise(r => setTimeout(r, 900)); return viaFetch ? json({ ok: false, error: 'Username atau kata sandi salah.' }, 401) : loginPage('Username atau kata sandi salah.'); }
-  if (viaFetch) return json({ ok: true }, 200, { 'Set-Cookie': cookieHeader(await makeSession(env), SESSION_DAYS * 86400, secure) });
-  return new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': cookieHeader(await makeSession(env), SESSION_DAYS * 86400, secure), 'Cache-Control': 'no-store' } });
+  if (viaFetch) return json({ ok: true, role }, 200, { 'Set-Cookie': cookieHeader(await makeSession(env, role), SESSION_DAYS * 86400, secure) });
+  return new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': cookieHeader(await makeSession(env, role), SESSION_DAYS * 86400, secure), 'Cache-Control': 'no-store' } });
 }
 
 // Permintaan halaman (bukan file/API) tanpa login harus selalu mendapat halaman login, bukan teks mentah.
@@ -259,8 +267,9 @@ export default {
     const secure = url.protocol === 'https:';
     if (p === '/__login' && request.method === 'POST') return handleLogin(request, env, secure);
     if (p === '/logout') return new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': cookieHeader('', 0, secure), 'Cache-Control': 'no-store' } });
-    const authed = await hasSession(request, env);
-    if (p === '/__session') return json({ ok: true, server: true, authed });
+    const role = await sessionRole(request, env);
+    const authed = !!role;
+    if (p === '/__session') return json({ ok: true, server: true, authed, role });
     if (!authed) {
       if (p.startsWith('/api/')) return json({ ok: false, error: 'Perlu login.' }, 401);
       if (PUBLIC_FILES.has(p)) return env.ASSETS.fetch(request);

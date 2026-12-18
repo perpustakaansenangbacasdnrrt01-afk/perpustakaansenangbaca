@@ -109,6 +109,10 @@
 
 <style id="sbLoginCss">
 html.sb-locked .app{display:none!important}
+html.sb-role-petugas #nav button[data-page="data"],html.sb-role-petugas #nav button[data-page="master"],html.sb-role-petugas #nav button[data-page="backup"],html.sb-role-petugas #nav .nav-sep.admin-only,html.sb-role-petugas #page-data,html.sb-role-petugas #page-master,html.sb-role-petugas #page-backup{display:none!important}
+html.sb-role-petugas #nav button[data-page="stats"],html.sb-role-petugas #page-stats,html.sb-role-petugas .quick-actions button[data-go="stats"],html.sb-role-petugas #nav button[data-page="report"],html.sb-role-petugas #page-report,html.sb-role-petugas .quick-actions button[data-go="report"],html:not(.sb-role-petugas) #nav button[data-page="history"],html:not(.sb-role-petugas) #page-history{display:none!important}
+#page-history .hist-count{font-weight:700;margin:0 0 10px}
+.nav .nav-sep{height:1px;margin:2px 10px;background:rgba(255,255,255,.18)}
 #sbLogin{position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;padding:16px;background:linear-gradient(135deg,#e0f2fe,#f0fdf4);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a}
 html.sb-locked #sbLogin{display:flex}
 #sbLogin .card{width:100%;max-width:380px;background:#fff;border-radius:18px;box-shadow:0 10px 30px rgba(15,23,42,.12);padding:28px 24px}
@@ -135,9 +139,20 @@ html.sb-locked #sbLogin{display:flex}
   var localOk=t>Date.now();
   // Terkunci dulu; dibuka setelah server/penyimpanan lokal memastikan sudah login.
   document.documentElement.classList.add('sb-locked');
+  // Peran: "admin" (semua menu) atau "petugas" (menu Data Kunjungan & Kelola Data tidak tampil). Tidak diketahui = petugas.
+  try{var r0=localStorage.getItem('sbRole')}catch(e){var r0=''}
+  window.sbRole=(r0==='admin')?'admin':'petugas';
+  window.sbSetRole=function(r){
+    r=(r==='admin')?'admin':'petugas';window.sbRole=r;
+    try{localStorage.setItem('sbRole',r)}catch(e){}
+    document.documentElement.classList.toggle('sb-role-petugas',r!=='admin');
+    if(r!=='admin'&&typeof APP!=='undefined'&&(APP.page==='data'||APP.page==='master'||APP.page==='backup'||APP.page==='stats')&&typeof go==='function')go('dashboard');
+    if(r==='admin'&&typeof APP!=='undefined'&&APP.page==='history'&&typeof go==='function')go('dashboard');
+  };
+  document.documentElement.classList.toggle('sb-role-petugas',window.sbRole!=='admin');
   window.sbUnlock=function(){document.documentElement.classList.remove('sb-locked')};
   window.sbRemember=function(){try{localStorage.setItem(KEY,String(Date.now()+DAYS*864e5))}catch(e){}};
-  window.sbForget=function(){try{localStorage.removeItem(KEY)}catch(e){}};
+  window.sbForget=function(){try{localStorage.removeItem(KEY);localStorage.removeItem('sbRole')}catch(e){}};
   window.sbLocalOk=localOk;
 })();
 </script>
@@ -156,7 +171,7 @@ html.sb-locked #sbLogin{display:flex}
 </div>
 <script>
 (function(){
-  var HASH='22abca4a9643c3582e3fbaaa306e82a95fe08bd87ced0d5d44db1926e8fc87f0';
+  var HASH='22abca4a9643c3582e3fbaaa306e82a95fe08bd87ced0d5d44db1926e8fc87f0',HASH_ADMIN='7cb3920eac493902f82005b6296248e712597111923d88842cdd8a8e6e5ee54f';
   var $=function(i){return document.getElementById(i)};
   async function sha(t){var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')}
   function showErr(m){var e=$('sbLoginErr');e.textContent=m;e.style.display=m?'block':'none'}
@@ -164,7 +179,7 @@ html.sb-locked #sbLogin{display:flex}
   // 1) Sudah pernah login di perangkat ini: buka langsung tanpa menunggu server; sesi dicek di latar belakang.
   if(window.sbLocalOk)window.sbUnlock();
   fetch('/__session',{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(j){
-    if(j&&j.server){ if(j.authed){window.sbRemember();window.sbUnlock()} else {window.sbForget();document.documentElement.classList.add('sb-locked');$('sbU').focus()} }
+    if(j&&j.server){ if(j.authed){window.sbSetRole(j.role);window.sbRemember();window.sbUnlock()} else {window.sbForget();document.documentElement.classList.add('sb-locked');$('sbU').focus()} }
     else { if(window.sbLocalOk)window.sbUnlock(); else $('sbU').focus() }   // server login tidak ada (mis. hosting statis)
   }).catch(function(){ if(window.sbLocalOk)window.sbUnlock(); else $('sbU').focus() });
   $('sbShow').onclick=function(){var i=$('sbP'),s=i.type==='password';i.type=s?'text':'password';this.textContent=s?'Sembunyikan':'Tampilkan'};
@@ -177,14 +192,14 @@ html.sb-locked #sbLogin{display:flex}
       var ct=r.headers.get('Content-Type')||'';
       if(ct.indexOf('application/json')>=0){
         var j=await r.json();
-        if(j.ok){open_();go.disabled=false;return location.reload()}
+        if(j.ok){window.sbSetRole(j.role);open_();go.disabled=false;return location.reload()}
         showErr(j.error||'Username atau kata sandi salah.');go.disabled=false;return;
       }
       throw new Error('no-server');
     }catch(e){
       // Tanpa server login: cocokkan lewat hash di perangkat.
       try{
-        if(await sha(u+'|'+p)===HASH){open_()}else{showErr('Username atau kata sandi salah.')}
+        var hh=await sha(u+'|'+p);if(hh===HASH_ADMIN){window.sbSetRole('admin');open_()}else if(hh===HASH){window.sbSetRole('petugas');open_()}else{showErr('Username atau kata sandi salah.')}
       }catch(e2){showErr('Tidak dapat memeriksa login. Buka lewat https.')}
     }
     go.disabled=false;
@@ -197,10 +212,14 @@ html.sb-locked #sbLogin{display:flex}
     <div class="brand"><img class="brand-logo" src="logo_perpustakaan.jpg" alt="Logo Perpustakaan Senang Baca" /><div class="brand-text"><h1>Perpustakaan Senang Baca</h1><small>SDN Rorotan 01</small></div></div>
     <nav class="nav" id="nav">
       <button data-page="dashboard" class="active"><span class="nav-icon">🏠</span><span>Dashboard</span></button>
+      <div class="nav-sep" aria-hidden="true"></div>
       <button data-page="input"><span class="nav-icon">✍️</span><span>Daftar Kunjungan</span></button>
       <button data-page="data"><span class="nav-icon">📋</span><span>Data Kunjungan</span></button>
-      <button data-page="stats"><span class="nav-icon">📈</span><span>Statistik</span></button>
+      <div class="nav-sep" aria-hidden="true"></div>
       <button data-page="report"><span class="nav-icon">📄</span><span>Laporan</span></button>
+      <button data-page="stats"><span class="nav-icon">📈</span><span>Statistik</span></button>
+      <button data-page="history"><span class="nav-icon">🕘</span><span>Riwayat</span></button>
+      <div class="nav-sep admin-only" aria-hidden="true"></div>
       <button data-page="master"><span class="nav-icon">⚙️</span><span>Kelola Data</span></button>
       <button data-page="backup"><span class="nav-icon">💾</span><span>Backup Data</span></button>
     </nav>
@@ -322,6 +341,21 @@ html.sb-locked #sbLogin{display:flex}
         </div>
         <div style="height:14px"></div>
         <div class="grid-2"><div class="card"><div class="card-head"><div><h3>Kunjungan Berdasarkan Kelas</h3><div class="muted">Grafik batang kunjungan berdasarkan kelas.</div></div><button class="btn btn-primary" id="downloadClassChart" type="button">⬇️ Download Grafik</button></div><div class="chart-box"><canvas id="classChart"></canvas></div></div><div class="card"><div class="card-head"><h3>Tujuan Kegiatan</h3></div><div class="chart-box"><canvas id="purposeChart"></canvas></div></div><div class="card"><div class="card-head"><h3>Status Pengunjung</h3></div><div class="chart-box small"><canvas id="statusChart"></canvas></div></div><div class="card"><div class="card-head"><div><h3>Perkembangan Kunjungan Berdasarkan Waktu</h3><div class="muted">Grafik perkembangan kunjungan sesuai periode yang dipilih.</div></div><button class="btn btn-primary" id="downloadTimeChart" type="button">⬇️ Download Grafik</button></div><div class="chart-box small"><canvas id="timeChart"></canvas></div></div></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-history">
+      <div class="card"><div class="card-head"><div><h3>Riwayat Kunjungan</h3><div class="muted">Daftar kunjungan perpustakaan, diurutkan dari yang terbaru.</div></div><button class="btn btn-primary" data-go="input">＋ Daftar Kunjungan</button></div>
+        <div class="filters" id="historyFilters">
+          <div class="field"><label>Pencarian Nama</label><input id="hSearch" placeholder="Cari nama..." /></div>
+          <div class="field"><label>Tanggal</label><input type="date" id="hDate" /></div>
+          <div class="field"><label>Status</label><select id="hStatus"><option value="">Semua status</option><option>Kepala Sekolah</option><option>Guru</option><option>Tenaga Kependidikan</option><option>Murid</option><option>Masyarakat</option></select></div>
+          <div style="display:flex;gap:8px;align-items:end"><button class="btn btn-outline" id="hReset" type="button">Reset Filter</button></div>
+        </div>
+        <div style="height:14px"></div>
+        <div class="hist-count" id="hCount">0 kunjungan</div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>No</th><th>Tanggal</th><th>Jam</th><th>Nama Pengunjung</th><th>Status</th><th>Kelas</th><th>Tujuan Kegiatan</th><th>Judul Buku</th><th>Aksi</th></tr></thead><tbody id="historyBody"></tbody></table></div>
+        <div class="pagination" id="hPagination"></div>
       </div>
     </section>
 
@@ -4066,7 +4100,11 @@ function renderSummaryTable(id,entries,total,label){const body=document.getEleme
 function weeklyKey(iso){const d=new Date(iso+'T00:00:00');const first=new Date(d.getFullYear(),0,1);const day=Math.floor((d-first)/86400000);return `${d.getFullYear()}-M${String(Math.floor((day+d.getDay())/7)+1).padStart(2,'0')}`}
 function timeSeries(data,period){const map={};data.forEach(v=>{let k;if(period==='harian')k=v.date;else if(period==='mingguan')k=weeklyKey(v.date);else if(period==='bulanan')k=v.date.slice(0,7);else k=v.date.slice(0,4);map[k]=(map[k]||0)+1});return Object.entries(map).sort(([a],[b])=>a.localeCompare(b))}
 function renderStats(){const data=filtered('stats');const cc=classCounts(data);makeChart('classChart','bar',Object.keys(cc),Object.values(cc),'Kunjungan',{reserveBulanSpace:true,colorByCategory:true});const pc=genericCounts(data,'purpose',PURPOSES);makeChart('purposeChart','doughnut',PURPOSES,Object.values(pc),'Kunjungan');const sc=genericCounts(data,'status',STATUSES);makeChart('statusChart','pie',STATUSES,Object.values(sc),'Kunjungan');const period=document.getElementById('sPeriod').value;const ts=timeSeries(data,period);makeChart('timeChart','line',ts.map(x=>x[0]),ts.map(x=>x[1]),'Kunjungan',{reserveBulanSpace:true})}
-function go(page){APP.page=page;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+page).classList.add('active');document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('pageTitle').textContent={dashboard:'Dashboard',input:'Input Kunjungan',data:'Data Kunjungan',report:'Rekapitulasi',stats:'Statistik Grafik',download:'Download Excel',master:'Kelola Data',backup:'Backup Data'}[page];if(page==='dashboard')updateDashboard();if(page==='data')renderData();if(page==='report')renderReport();if(page==='stats')renderStats();if(page==='master')renderMasterData();if(page==='backup')updateBackupSummary();window.scrollTo({top:0,behavior:'smooth'})}
+var HIST={page:1,size:10};
+function historyRows(){const q=(document.getElementById('hSearch').value||'').trim().toLowerCase(),d=document.getElementById('hDate').value,st=document.getElementById('hStatus').value;return APP.data.filter(v=>{if(q&&!String(v.name||'').toLowerCase().includes(q))return false;if(d&&v.date!==d)return false;if(st&&v.status!==st)return false;return true}).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)||((Number(b.id)||0)-(Number(a.id)||0)))}
+function renderHistory(){const rows=historyRows();const pages=Math.max(1,Math.ceil(rows.length/HIST.size));HIST.page=Math.min(Math.max(1,HIST.page),pages);const start=(HIST.page-1)*HIST.size;const slice=rows.slice(start,start+HIST.size);const body=document.getElementById('historyBody');document.getElementById('hCount').textContent=rows.length+' kunjungan';if(!rows.length)body.innerHTML='<tr><td colspan="9" class="empty">Belum ada riwayat kunjungan yang sesuai.</td></tr>';else body.innerHTML=slice.map((v,i)=>`<tr><td>${start+i+1}</td><td>${fmtDate(v.date)}</td><td>${escapeHtml(v.time)}</td><td><b>${escapeHtml(v.name)}</b></td><td>${escapeHtml(v.status)}</td><td>${escapeHtml(v.className)}</td><td>${escapeHtml(purposeLabel(v))}</td><td>${escapeHtml(v.books.join(', ')||'-')}</td><td><div class="actions"><button style="background:#e0f2fe;color:#075985" onclick="viewVisit(${v.id})">Lihat</button></div></td></tr>`).join('');const pg=document.getElementById('hPagination');if(pages<=1){pg.innerHTML='';return}let h=`<button onclick="HIST.page=Math.max(1,HIST.page-1);renderHistory()">‹</button>`;for(let n=1;n<=pages;n++){if(n===1||n===pages||Math.abs(n-HIST.page)<=1)h+=`<button class="${n===HIST.page?'active':''}" onclick="HIST.page=${n};renderHistory()">${n}</button>`;else if(Math.abs(n-HIST.page)===2)h+='<span>…</span>'}h+=`<button onclick="HIST.page=Math.min(${pages},HIST.page+1);renderHistory()">›</button>`;pg.innerHTML=h}
+(function(){['hSearch','hDate','hStatus'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',()=>{HIST.page=1;renderHistory()})});const r=document.getElementById('hReset');if(r)r.addEventListener('click',()=>{document.getElementById('hSearch').value='';document.getElementById('hDate').value='';document.getElementById('hStatus').value='';HIST.page=1;renderHistory()})})();
+function go(page){if(window.sbRole!=='admin'&&(page==='data'||page==='master'||page==='backup'))page='dashboard';if(window.sbRole!=='admin'&&(page==='stats'||page==='report'))page='dashboard';if(window.sbRole==='admin'&&page==='history')page='dashboard';APP.page=page;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+page).classList.add('active');document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('pageTitle').textContent={dashboard:'Dashboard',input:'Input Kunjungan',data:'Data Kunjungan',report:'Rekapitulasi',stats:'Statistik Grafik',history:'Riwayat Kunjungan',download:'Download Excel',master:'Kelola Data',backup:'Backup Data'}[page];if(page==='dashboard')updateDashboard();if(page==='data')renderData();if(page==='report')renderReport();if(page==='stats')renderStats();if(page==='history')renderHistory();if(page==='master')renderMasterData();if(page==='backup')updateBackupSummary();window.scrollTo({top:0,behavior:'smooth'})}
 function editById(id){const v=APP.data.find(x=>x.id===id);if(v)setForm(v)}
 function viewVisit(id){const v=APP.data.find(x=>x.id===id);if(!v)return;const books=v.books.length?v.books.map(x=>`<li><b>${escapeHtml(x)}</b></li>`).join(''):'<li>-</li>';openModal(`<h3>Detail Kunjungan</h3><div class="form-grid"><div class="field"><label>Nama</label><div><b>${escapeHtml(v.name)}</b></div></div><div class="field"><label>Status</label><div>${escapeHtml(v.status)}</div></div><div class="field"><label>Kelas</label><div>${escapeHtml(v.className)}</div></div><div class="field"><label>Tanggal & Jam</label><div>${fmtDate(v.date)} • ${escapeHtml(v.time)}</div></div><div class="field full"><label>Tujuan</label><div>${escapeHtml(purposeLabel(v))}</div></div><div class="field full"><label>Judul Buku</label><ul>${books}</ul></div><div class="field full"><label>Keterangan</label><div>${escapeHtml(v.note||'-')}</div></div></div><div style="text-align:right;margin-top:12px"><button class="btn btn-primary" onclick="closeModal()">Tutup</button></div>`)}
 function confirmDelete(id){openModal(`<h3>Hapus Data</h3><p>Apakah Anda yakin ingin menghapus data ini?</p><div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-outline" onclick="closeModal()">Batal</button><button class="btn btn-danger" onclick="doDelete(${id})">Ya, Hapus</button></div>`)}
@@ -5100,8 +5138,9 @@ async function saveStudentModalCore(){
     }
   }else{
     if(!Array.isArray(STUDENTS[newCls]))STUDENTS[newCls]=[];
-    STUDENTS[newCls].unshift(rec);
+    STUDENTS[newCls].push(rec);
   }
+  const _wasNewStudent=!studentModalTarget;
   studentModalTarget=null;
   saveMasterState();
   closeModal();
@@ -5109,6 +5148,7 @@ async function saveStudentModalCore(){
   populateStudentClassFilter();
   updateStudentMasterCount();
   showToast('Data murid berhasil disimpan.','success');
+  if(_wasNewStudent)setTimeout(()=>{try{const rows=document.querySelectorAll('#studentMasterBody tr');const t=rows[rows.length-1];if(t)t.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}},50);
 }
 function deleteMasterStudent(cls,idx){
   const rec=(STUDENTS[cls]||[])[idx];
@@ -5521,9 +5561,9 @@ async function downloadItemExcel(template=false){
 function importItemExcel(file){if(!file||!/(xlsx|xls)$/i.test(file.name)){showToast('Pilih file Microsoft Excel .xlsx atau .xls.','error');return}const r=new FileReader();r.onload=e=>{try{const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',cellDates:false});const sheetName=wb.SheetNames.find(n=>['data barang','barang','daftar barang'].includes(String(n).trim().toLowerCase()))||wb.SheetNames[0];const vals=parseItemSheet(wb.Sheets[sheetName]);if(!vals.length){showToast('Tidak ditemukan data barang pada file ini.','error');return}ITEMS.splice(0,ITEMS.length,...vals);saveMasterState();notifyPermanentSave();renderItemMasterTable();const label=document.getElementById('itemImportName');if(label)label.textContent=`Berhasil diimpor: ${file.name} • ${vals.length} barang`;showToast(`${vals.length} data barang berhasil diimpor.`,'success')}catch(err){console.error(err);showToast(`Gagal membaca Excel: ${err.message||'format tidak valid'}`,'error')}};r.readAsArrayBuffer(file)}
 function renderItemMasterTable(){const body=document.getElementById('itemMasterBody');if(!body)return;document.getElementById('itemMasterCount').textContent=`${ITEMS.length} barang`;body.innerHTML=ITEMS.map((b,i)=>{const actions=`<button style="background:#fef3c7;color:#92400e" data-edit-item="${i}">✏️ Edit</button><button class="btn btn-danger" data-delete-item="${i}">Hapus</button>`;return `<tr><td>${i+1}</td><td><b>${escapeHtml(b.name)}</b></td><td>${b.good}</td><td>${b.light}</td><td>${b.heavy}</td><td><b>${b.quantity}</b></td><td><div class="actions">${actions}</div></td></tr>`}).join('')||`<tr><td colspan="7"><div class="empty"><span class="big">📦</span>Belum ada data barang.</div></td></tr>`;body.querySelectorAll('[data-delete-item]').forEach(btn=>btn.addEventListener('click',()=>deleteMasterItem(Number(btn.dataset.deleteItem))));body.querySelectorAll('[data-edit-item]').forEach(btn=>btn.addEventListener('click',()=>editItemModal(Number(btn.dataset.editItem))))}
 function editItemModal(i){const b=normalizeItemRecord(ITEMS[i]||{});openModal(`<h3>${ITEMS[i]?'Edit Data Barang':'Tambah Barang'}</h3><div class="form-grid"><div class="field full"><label>Nama Barang</label><input id="miName" value="${escapeHtml(b.name).replace(/"/g,'&quot;')}"></div><div class="field"><label>Baik</label><input id="miGood" type="number" min="0" value="${b.good}"></div><div class="field"><label>Rusak Ringan</label><input id="miLight" type="number" min="0" value="${b.light}"></div><div class="field"><label>Rusak Berat</label><input id="miHeavy" type="number" min="0" value="${b.heavy}"></div></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-outline" onclick="closeModal()">Batal</button><button class="btn btn-primary" onclick="saveItemModal(${i})">💾 Simpan</button></div>`);setTimeout(()=>document.getElementById('miName')?.focus(),50)}
-function saveItemModal(i){const get=id=>(document.getElementById(id)?.value||'').trim();const name=get('miName');if(!name){showToast('Nama barang wajib diisi.','error');return}ITEMS[i]=normalizeItemRecord({name,good:get('miGood'),light:get('miLight'),heavy:get('miHeavy')});saveMasterState();closeModal();renderItemMasterTable();showToast('Data barang berhasil disimpan.','success')}
+function saveItemModal(i){const get=id=>(document.getElementById(id)?.value||'').trim();const name=get('miName');if(!name){showToast('Nama barang wajib diisi.','error');return}const _newItem=!ITEMS[i];ITEMS[i]=normalizeItemRecord({name,good:get('miGood'),light:get('miLight'),heavy:get('miHeavy')});saveMasterState();closeModal();renderItemMasterTable();showToast('Data barang berhasil disimpan.','success');if(_newItem)setTimeout(()=>{try{const rows=document.querySelectorAll('#itemMasterBody tr');const t=rows[rows.length-1];if(t)t.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}},50)}
 function deleteMasterItem(i){if(!confirm(`Hapus "${ITEMS[i]?.name||''}" dari data barang?`))return;ITEMS.splice(i,1);saveMasterState();renderItemMasterTable();showToast('Data barang berhasil dihapus.','success')}
-function addItemMaster(){ITEMS.unshift(normalizeItemRecord({}));saveMasterState();renderItemMasterTable();editItemModal(0)}
+function addItemMaster(){editItemModal(ITEMS.length)}
 async function downloadCatalogExcel(template=false){
   if(template){const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet([BOOK_HEADERS]);XLSX.utils.book_append_sheet(wb,ws,'Katalog Buku');XLSX.writeFile(wb,`Template_Katalog_Buku_Senang_Baca_${todayISO()}.xlsx`);showToast('Template katalog buku berhasil diunduh.','success');return}
   try{
@@ -6230,7 +6270,7 @@ function bindMasterEvents(){document.querySelectorAll('[data-master-tab]').forEa
 function loadBookCatalog(){try{const el=document.getElementById('bookCatalogData');if(!el)throw new Error('Katalog buku tidak ditemukan');const raw=el.content?el.content.textContent:el.textContent;const lines=String(raw).replace(/\r/g,'').split('\n').map(s=>s.trimEnd()).filter(Boolean);const parsed=lines.slice(1).map(line=>{const p=line.split('\t');return normalizeBookRecord({title:p[1],author:p[2],volume:p[3],quantity:p[4],place:p[5],publisher:p[6],year:p[7],classification:p[8],isbn:p[9],physical:p[10]})}).filter(b=>b.title);BOOKS.splice(0,BOOKS.length,...parsed);console.log('Katalog buku dimuat:',BOOKS.length);}catch(e){console.error('Gagal memuat katalog buku',e);}}
 
 
-async function loadData(){APP.data=(await getAll()).map(normalize);refreshYears();updateDashboard();if(APP.page==='data')renderData();if(APP.page==='report')renderReport();if(APP.page==='stats')renderStats()}
+async function loadData(){APP.data=(await getAll()).map(normalize);refreshYears();updateDashboard();if(APP.page==='data')renderData();if(APP.page==='report')renderReport();if(APP.page==='stats')renderStats();if(APP.page==='history')renderHistory()}
 
 // Events
 function bindFilters(){['fSearch','fDate','fMonth','fYear','fClass','fStatus','fPurpose'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{APP.currentPage=1;renderData()}));['rDate','rStart','rEnd','rMonth','rYear','rWeek','rClass','rStatus','rPurpose'].forEach(id=>document.getElementById(id).addEventListener('input',renderReport));['sStart','sEnd','sMonth','sYear','sClass','sStatus','sPurpose','sPeriod'].forEach(id=>document.getElementById(id).addEventListener('input',renderStats));}
