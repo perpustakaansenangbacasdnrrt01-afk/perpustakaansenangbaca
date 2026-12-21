@@ -87,3 +87,11 @@ Nomor yang tidak ada ditolak dengan pesan jelas. Nama file memuat nomor yang dip
 ## Kolom Kartu Anggota dihapus (v211)
 
 Tabel Data Murid dan Data Kepala Sekolah/Guru/Tendik tidak lagi memiliki kolom Kartu Anggota. Kartu diunduh lewat tombol **Download Kartu Murid** dan **Download Semua Kartu Anggota** (PDF F4, bisa memilih nomor tertentu secara acak). Data anggota dan No. Anggota tidak berubah.
+
+## Pilih kartu anggota dengan nama (v212)
+
+Pada dialog unduh kartu anggota, isi nomor, rentang, dan/atau nama (dipisah koma). Sebagian nama boleh, asalkan hanya cocok dengan satu orang.
+
+## Pilih kartu anggota dengan nama (v212)
+
+Pada dialog unduh kartu anggota, isi nomor, rentang, dan/atau nama (dipisah koma). Sebagian nama boleh, asalkan hanya cocok dengan satu orang.

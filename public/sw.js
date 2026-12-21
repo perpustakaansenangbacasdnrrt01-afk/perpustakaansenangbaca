@@ -1,3 +1,4 @@
+// v212: unduhan kartu anggota bisa memilih lewat nama atau nomor; cache dinaikkan.
 // v211: Kelola Data: kolom Kartu Anggota (tombol per baris) dihapus; unduhan PDF F4 kartu anggota tetap ada; cache dinaikkan.
 // v210: menu Katalog Buku: kolom Download Katalog/Kartu Peminjaman/Label Buku per baris dihapus, tabel dirapikan, import & template Excel diperbaiki; cache dinaikkan.
 // v209: unduhan PDF F4 (kartu anggota, label buku, katalog per judul, kartu peminjaman) bisa memilih nomor tertentu secara acak; cache dinaikkan.
@@ -14,7 +15,7 @@
 // Penyebab umum: halaman yang tersimpan di cache berasal dari pengalihan (redirect, mis. /index.html -> /) lalu dipakai untuk
 // membuka halaman -> browser menolaknya. Sekarang semua halaman utama disimpan & disajikan tanpa status "redirected",
 // dan halaman login tidak pernah ikut tersimpan di cache.
-const CACHE='senang-baca-v211';
+const CACHE='senang-baca-v212';
 const ROOT=new URL('./',self.registration.scope).href;
 const APP_ASSETS=['./','./manifest.webmanifest','./logo_perpustakaan.jpg','./logo_perpustakaan_dashboard.png','./katalog_full.tsv','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon-48.png','./kartu_template_anggota.png','./kartu_template_murid.png'];
 // v199: respons yang merupakan file unduhan atau terlalu besar tidak ikut disimpan di cache (hemat penyimpanan).

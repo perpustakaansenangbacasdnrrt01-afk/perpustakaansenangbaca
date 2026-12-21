@@ -2946,15 +2946,43 @@ function sheetPagesText(n,rows){const per=SHEET_COLS*rows;return `${n} kartu •
 function sheetStatus(msg,isErr){const el=document.getElementById('sheetStatus');if(el){el.textContent=msg||'';el.style.color=isErr?'#b91c1c':''}}
 function sheetSetBusy(b){_sheetBusy=b;document.querySelectorAll('[data-sheet-dl],[data-sheet-all],#sheetRowsSel').forEach(el=>{el.disabled=b})}
 // v209: pilihan nomor urut (opsional) per daftar. Nomor = No pada tabel Kelola Data (murid: nomor urut dalam kelas).
+// v212: pilihan kartu bisa memakai nomor dan/atau nama. Pemisah: koma, titik koma, atau baris baru.
+function sheetParseInput(text,byNo,label){
+  const norm=v=>String(v||'').toLowerCase().replace(/[^\S\n]+/g,' ').trim();
+  const people=[...byNo].map(([n,p])=>({n,name:norm(p.name)}));
+  let q=norm(text);
+  const picked=new Set(),numParts=[];
+  // nama lengkap yang mengandung koma (mis. "Nama, S.Pd") dicocokkan lebih dulu agar tidak terpotong
+  people.filter(p=>/[,;]/.test(p.name)).sort((a,b)=>b.name.length-a.name.length).forEach(p=>{
+    if(q.includes(p.name)){people.filter(x=>x.name===p.name).forEach(x=>picked.add(x.n));q=q.split(p.name).join(';')}
+  });
+  for(const t of q.split(/[,;\n]/).map(v=>v.trim()).filter(Boolean)){
+    if(/^[\d\s\-–.]+$/.test(t)){numParts.push(t);continue}
+    let m=people.filter(p=>p.name===t);
+    if(!m.length){
+      m=people.filter(p=>p.name.includes(t));
+      if(m.length>1)return {err:`"${t}" cocok dengan ${m.length} nama di ${label}: ${m.slice(0,6).map(x=>x.n+'. '+byNo.get(x.n).name).join(' • ')}${m.length>6?' • ...':''}. Ketik nama lebih lengkap atau pakai nomornya.`};
+    }
+    if(!m.length)return {err:`Nama "${t}" tidak ditemukan di ${label}.`};
+    m.forEach(x=>picked.add(x.n));
+  }
+  if(numParts.length){
+    const r=window.sbParsePick(numParts.join(','),[...byNo.keys()]);
+    if(r.bad.length)return {err:window.sbPickBadMsg(r.bad,[...byNo.keys()],label)};
+    r.nums.forEach(n=>picked.add(n));
+  }
+  return {nums:[...picked].sort((a,b)=>a-b)};
+}
 function sheetPick(i){
   const it=_sheetItems[i];const all=it?it.get():[];
   const numOf=(p,pos)=>it.numOf?it.numOf(p,pos):pos+1;
   const byNo=new Map();all.forEach((p,pos)=>{const n=numOf(p,pos);if(!byNo.has(n))byNo.set(n,p)});
   const inp=document.querySelector(`[data-sheet-pick="${i}"]`);
-  const r=window.sbParsePick(inp?inp.value:'',[...byNo.keys()]);
-  if(r.empty)return {list:all,all:true,nums:[],tag:'',byNo};
-  if(r.bad.length)return {list:[],err:window.sbPickBadMsg(r.bad,[...byNo.keys()],it.label),nums:[],tag:'',byNo};
-  if(!r.nums.length)return {list:[],err:'Tidak ada nomor yang dipilih.',nums:[],tag:'',byNo};
+  const text=inp?inp.value:'';
+  if(!text.trim())return {list:all,all:true,nums:[],tag:'',byNo};
+  const r=sheetParseInput(text,byNo,it.label);
+  if(r.err)return {list:[],err:r.err,nums:[],tag:'',byNo};
+  if(!r.nums.length)return {list:[],err:'Tidak ada kartu yang dipilih.',nums:[],tag:'',byNo};
   return {list:r.nums.map(n=>byNo.get(n)),nums:r.nums,tag:window.sbPickTag(r.nums),byNo};
 }
 function sheetRefreshInfo(){
@@ -3007,8 +3035,8 @@ function openSheetModal(title,intro,items,allLabel){
       <div style="display:flex;align-items:center;gap:10px;justify-content:space-between">
       <div><b>${escapeHtml(it.label)}</b><div class="muted" style="font-size:12px" data-sheet-n="${i}">${sheetPagesText(n,rows)}</div></div>
       <button class="btn btn-primary" data-sheet-dl="${i}" ${n?'':'disabled'}>⬇️ Download</button></div>
-      <div class="field" style="margin:8px 0 0"><label style="font-size:12px">Pilih No. tertentu (opsional, kosongkan = semua). Contoh: 1,5,8 atau 3-6</label>
-      <input type="text" inputmode="text" autocomplete="off" data-sheet-pick="${i}" placeholder="mis. 1,5,8">
+      <div class="field" style="margin:8px 0 0"><label style="font-size:12px">Pilih No. atau nama (opsional, kosongkan = semua), pisahkan dengan koma. Contoh: 1,5,8 atau 3-6 atau nama</label>
+      <input type="text" inputmode="text" autocomplete="off" data-sheet-pick="${i}" placeholder="mis. 1, 3-6, atau nama">
       <div class="muted" style="font-size:12px;margin-top:4px" data-sheet-pickinfo="${i}"></div></div></div>`}).join('');
   openModal(`<h3>${title}</h3>
     <div class="muted" style="margin-bottom:10px">${intro}</div>
@@ -3032,13 +3060,13 @@ function openPeopleCardDownload(){
   const items=[mk('Semua (Kepala Sekolah, Guru, Tenaga Kependidikan)',()=>true,'Kartu_Anggota_Kepsek_Guru_Tendik_F4.pdf')]
     .concat(keys.map(k=>mk(CARD_GROUPS[k].label,p=>p.key===k,`Kartu_Anggota_${safeFile(CARD_GROUPS[k].label)}_F4.pdf`)));
   if(!items[0].get().length){showToast('Belum ada data Kepala Sekolah, Guru, atau Tenaga Kependidikan.','error');return}
-  openSheetModal('🪪 Download Kartu Anggota Kepala Sekolah, Guru &amp; Tenaga Kependidikan','Satu file PDF berisi banyak kartu pada kertas F4 portrait. Untuk mengunduh nama tertentu saja, isi kolom “Pilih No.” (nomor urut dalam daftar), mis. 1,5,8.',items,'');
+  openSheetModal('🪪 Download Kartu Anggota Kepala Sekolah, Guru &amp; Tenaga Kependidikan','Satu file PDF berisi banyak kartu pada kertas F4 portrait. Untuk mengunduh nama tertentu saja, isi kolom pilihan dengan nomor urut atau nama, dipisah koma.',items,'');
 }
 function openStudentCardDownload(){
   const all=allStudents();
   const items=studentClassOrder().map(cls=>({label:cls,file:`Kartu_Anggota_Murid_${safeFile(cls)}_F4.pdf`,get:()=>all.filter(p=>p.cls===cls),numOf:p=>p.idx+1}));
   if(!all.length){showToast('Belum ada data murid.','error');return}
-  openSheetModal('🪪 Download Kartu Anggota Murid per Kelas','Satu file PDF per kelas (mis. Kelas 1A), kertas F4 portrait, kartu berurutan sesuai Data Murid. Untuk mengunduh murid tertentu saja, isi kolom “Pilih No.” pada kelasnya (No. sama seperti kolom No di tabel Data Murid kelas tersebut), mis. 1,5,8.',items,'⬇️ Download Semua Kelas (1 file per kelas)');
+  openSheetModal('🪪 Download Kartu Anggota Murid per Kelas','Satu file PDF per kelas (mis. Kelas 1A), kertas F4 portrait, kartu berurutan sesuai Data Murid. Untuk mengunduh murid tertentu saja, isi kolom pilihan pada kelasnya dengan nomor (sama seperti kolom No di tabel Data Murid kelas tersebut) atau nama, dipisah koma.',items,'⬇️ Download Semua Kelas (1 file per kelas)');
 }
 document.addEventListener('click',e=>{
   if(e.target.closest&&e.target.closest('#peopleCardAllBtn')){openPeopleCardDownload();return}
