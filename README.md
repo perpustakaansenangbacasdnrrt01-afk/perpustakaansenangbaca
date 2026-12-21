@@ -95,3 +95,7 @@ Pada dialog unduh kartu anggota, isi nomor, rentang, dan/atau nama (dipisah koma
 ## Pilih kartu anggota dengan nama (v212)
 
 Pada dialog unduh kartu anggota, isi nomor, rentang, dan/atau nama (dipisah koma). Sebagian nama boleh, asalkan hanya cocok dengan satu orang.
+
+## Pilih katalog dengan judul buku (v213)
+
+Label buku, katalog per judul, dan kartu peminjaman bisa dipilih dengan No. judul, rentang, dan/atau judul buku (dipisah koma).
