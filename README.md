@@ -77,3 +77,13 @@ Unduhan PDF kertas F4 portrait kini bisa dibatasi pada nomor tertentu (acak), bu
   Label dan kartu peminjaman memuat semua eksemplar judul terpilih; katalog per judul bawaannya satu kartu per judul (bisa diganti ke "sesuai jumlah buku").
 Nomor yang tidak ada ditolak dengan pesan jelas. Nama file memuat nomor yang dipilih. Sistem lain tidak diubah.
 
+## Menu Katalog Buku dirapikan (v210)
+- Kolom *Download Katalog*, *Kartu Peminjaman*, dan *Label Buku* pada tabel dihapus. Unduhan tetap tersedia lewat tombol di atas tabel (PDF F4 satu file, semua / rentang / judul tertentu secara acak). Data katalog, No. Induk, dan label tidak berubah.
+- Toolbar dikelompokkan (Excel dan PDF F4); lebar kolom tabel dirapikan.
+- Import Katalog kini membaca file Excel hasil *Download Katalog* maupun template (baris judul kolom dicari otomatis, huruf besar/kecil dan spasi ganda diabaikan) dan meminta konfirmasi sebelum mengganti seluruh katalog.
+- Template Excel: lebar kolom rapi dan kolom Jilid, Tahun, Nomor Klasifikasi, dan ISBN berformat teks.
+
+
+## Kolom Kartu Anggota dihapus (v211)
+
+Tabel Data Murid dan Data Kepala Sekolah/Guru/Tendik tidak lagi memiliki kolom Kartu Anggota. Kartu diunduh lewat tombol **Download Kartu Murid** dan **Download Semua Kartu Anggota** (PDF F4, bisa memilih nomor tertentu secara acak). Data anggota dan No. Anggota tidak berubah.
