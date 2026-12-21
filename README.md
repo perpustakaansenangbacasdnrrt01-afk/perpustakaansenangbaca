@@ -67,3 +67,13 @@ baru tetap di bagian bawah kelompok statusnya. No. Anggota yang sudah ada tidak 
 
 ## Menu Laporan untuk petugas (v208)
 Login petugas (kata sandi `20100677`): menu **Laporan** (beserta tombol "Buka Rekap" di Dashboard) tidak tampil. Login admin tetap menampilkan semua menu. Fitur lain tidak diubah.
+
+## Unduh PDF F4 dengan nomor pilihan sendiri (v209)
+Unduhan PDF kertas F4 portrait kini bisa dibatasi pada nomor tertentu (acak), bukan hanya satu kelas / seluruh katalog. Kolom pilihan boleh dikosongkan
+(= semua, seperti sebelumnya). Isi dengan angka dipisah koma atau rentang dengan tanda hubung, mis. `1,5,8` atau `3-6,10`.
+- **Kartu Anggota Murid** (Kelola Data > Murid > Download Kartu Murid): pada baris kelas yang diinginkan, isi kolom *Pilih No.* (No. sama dengan kolom No pada tabel murid kelas itu). Contoh Kelas 4B: `1,5,8`.
+- **Kartu Anggota Kepala Sekolah/Guru/Tendik**: kolom *Pilih No.* pada daftar yang diinginkan (nomor urut dalam daftar tersebut).
+- **Label Buku (Satu File)**, **Katalog per Judul (Satu File)**, dan **Kartu Peminjaman**: isi kolom *pilih judul tertentu* dengan No. judul pada Katalog Buku. Bila diisi, rentang Dari/Sampai dan kotak pencarian diabaikan.
+  Label dan kartu peminjaman memuat semua eksemplar judul terpilih; katalog per judul bawaannya satu kartu per judul (bisa diganti ke "sesuai jumlah buku").
+Nomor yang tidak ada ditolak dengan pesan jelas. Nama file memuat nomor yang dipilih. Sistem lain tidak diubah.
+

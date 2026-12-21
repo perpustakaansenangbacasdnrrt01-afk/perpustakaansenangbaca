@@ -2557,6 +2557,28 @@ var QRCode=req('index');var QRErr=req('QRErrorCorrectLevel');return {make:functi
 // dengan Google Lens akan tampil teks biodata (Nama, No. Anggota, Jenis Kelamin).
 (function(){
 'use strict';
+// ---------- v209: pilih nomor urut tertentu (acak) untuk unduhan PDF F4 ----------
+// Teks pilihan: angka dipisah koma/spasi/titik koma, rentang dengan tanda hubung. Contoh: "1,5,8" atau "3-6, 10". Kosong = semua.
+window.sbParsePick=function(text,validNos){
+  const raw=String(text==null?'':text).trim();
+  if(!raw)return {empty:true,nums:[],bad:[]};
+  const ok=new Set(validNos),set=new Set(),bad=[];
+  raw.replace(/\s*[-–—]\s*/g,'-').split(/[\s,;]+/).filter(Boolean).forEach(tok=>{
+    const m=tok.match(/^(\d+)(?:-(\d+))?$/);
+    if(!m){bad.push(tok);return}
+    let a=+m[1],b=m[2]!==undefined?+m[2]:a;if(a>b){const t=a;a=b;b=t}
+    if(b-a>100000){bad.push(tok);return}
+    for(let n=a;n<=b;n++){if(ok.has(n))set.add(n);else bad.push(String(n))}
+  });
+  return {empty:false,nums:[...set].sort((x,y)=>x-y),bad:[...new Set(bad)]};
+};
+window.sbPickTag=function(nums){   // untuk nama file, mis. [1,5,8] -> "1_5_8"
+  const t=nums.join('_');return t.length>40?nums.length+'_terpilih':t;
+};
+window.sbPickBadMsg=function(bad,validNos,what){
+  const mn=validNos.length?Math.min(...validNos):0,mx=validNos.length?Math.max(...validNos):0;
+  return `Nomor tidak dikenali atau tidak ada${what?' pada '+what:''}: ${bad.slice(0,8).join(', ')}${bad.length>8?', ...':''}. Nomor yang tersedia: ${mn}–${mx}.`;
+};
 const CARD_TEMPLATE_SRC='kartu_template_anggota.png';
 const CARD_GROUPS={
   kepalaSekolah:{prefix:'KS',label:'Kepala Sekolah'},
@@ -2901,8 +2923,33 @@ let _sheetBusy=false,_sheetItems=[];
 function sheetPagesText(n,rows){const per=SHEET_COLS*rows;return `${n} kartu • ${Math.ceil(n/per)} halaman F4`}
 function sheetStatus(msg,isErr){const el=document.getElementById('sheetStatus');if(el){el.textContent=msg||'';el.style.color=isErr?'#b91c1c':''}}
 function sheetSetBusy(b){_sheetBusy=b;document.querySelectorAll('[data-sheet-dl],[data-sheet-all],#sheetRowsSel').forEach(el=>{el.disabled=b})}
+// v209: pilihan nomor urut (opsional) per daftar. Nomor = No pada tabel Kelola Data (murid: nomor urut dalam kelas).
+function sheetPick(i){
+  const it=_sheetItems[i];const all=it?it.get():[];
+  const numOf=(p,pos)=>it.numOf?it.numOf(p,pos):pos+1;
+  const byNo=new Map();all.forEach((p,pos)=>{const n=numOf(p,pos);if(!byNo.has(n))byNo.set(n,p)});
+  const inp=document.querySelector(`[data-sheet-pick="${i}"]`);
+  const r=window.sbParsePick(inp?inp.value:'',[...byNo.keys()]);
+  if(r.empty)return {list:all,all:true,nums:[],tag:'',byNo};
+  if(r.bad.length)return {list:[],err:window.sbPickBadMsg(r.bad,[...byNo.keys()],it.label),nums:[],tag:'',byNo};
+  if(!r.nums.length)return {list:[],err:'Tidak ada nomor yang dipilih.',nums:[],tag:'',byNo};
+  return {list:r.nums.map(n=>byNo.get(n)),nums:r.nums,tag:window.sbPickTag(r.nums),byNo};
+}
+function sheetRefreshInfo(){
+  const sel=document.getElementById('sheetRowsSel');const rows=sel&&sel.value==='5'?5:6;
+  _sheetItems.forEach((it,i)=>{
+    const sp=sheetPick(i);
+    const nEl=document.querySelector(`[data-sheet-n="${i}"]`),pEl=document.querySelector(`[data-sheet-pickinfo="${i}"]`);
+    if(sp.err){if(nEl)nEl.textContent=sheetPagesText(it.get().length,rows);if(pEl){pEl.textContent=sp.err;pEl.style.color='#b91c1c'}return}
+    if(nEl)nEl.textContent=sp.all?sheetPagesText(sp.list.length,rows):`${sp.list.length} dari ${it.get().length} kartu dipilih • ${Math.ceil(sp.list.length/(SHEET_COLS*rows))} halaman F4`;
+    if(pEl){pEl.style.color='';
+      pEl.textContent=sp.all?'':'Dipilih: '+sp.nums.slice(0,10).map(n=>{const p=sp.byNo.get(n);return n+'. '+(p&&p.name||'')}).join(' • ')+(sp.nums.length>10?' • ...':'')}
+  });
+}
 async function sheetDownloadItem(item,rows){
-  const list=item.get();
+  const sp=sheetPick(_sheetItems.indexOf(item));
+  if(sp.err)throw new Error(sp.err);
+  const list=sp.list;
   if(!list.length)throw new Error(`Belum ada data pada ${item.label}.`);
   const cards=[];
   for(let i=0;i<list.length;i++){
@@ -2910,7 +2957,7 @@ async function sheetDownloadItem(item,rows){
     cards.push(await cardToJpeg(list[i]));
     if(i%4===3)await new Promise(r=>setTimeout(r,0));
   }
-  saveBlob(buildSheetPdf(cards,rows),item.file);
+  saveBlob(buildSheetPdf(cards,rows),sp.tag?item.file.replace(/_F4\.pdf$/,`_No_${sp.tag}_F4.pdf`):item.file);
   return list.length;
 }
 async function sheetRun(items,doneMsg){
@@ -2934,9 +2981,13 @@ function openSheetModal(title,intro,items,allLabel){
   _sheetItems=items;
   const rows=sheetRowsPref();
   const rowHtml=items.map((it,i)=>{const n=it.get().length;
-    return `<div style="display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px">
-      <div><b>${escapeHtml(it.label)}</b><div class="muted" style="font-size:12px" data-sheet-n="${n}">${sheetPagesText(n,rows)}</div></div>
-      <button class="btn btn-primary" data-sheet-dl="${i}" ${n?'':'disabled'}>⬇️ Download</button></div>`}).join('');
+    return `<div style="padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px">
+      <div style="display:flex;align-items:center;gap:10px;justify-content:space-between">
+      <div><b>${escapeHtml(it.label)}</b><div class="muted" style="font-size:12px" data-sheet-n="${i}">${sheetPagesText(n,rows)}</div></div>
+      <button class="btn btn-primary" data-sheet-dl="${i}" ${n?'':'disabled'}>⬇️ Download</button></div>
+      <div class="field" style="margin:8px 0 0"><label style="font-size:12px">Pilih No. tertentu (opsional, kosongkan = semua). Contoh: 1,5,8 atau 3-6</label>
+      <input type="text" inputmode="text" autocomplete="off" data-sheet-pick="${i}" placeholder="mis. 1,5,8">
+      <div class="muted" style="font-size:12px;margin-top:4px" data-sheet-pickinfo="${i}"></div></div></div>`}).join('');
   openModal(`<h3>${title}</h3>
     <div class="muted" style="margin-bottom:10px">${intro}</div>
     <div class="field" style="margin:0 0 12px"><label>Susunan kartu per halaman (kertas F4 portrait 21,5 × 33 cm)</label>
@@ -2949,7 +3000,9 @@ function openSheetModal(title,intro,items,allLabel){
       ${allLabel?`<button class="btn btn-soft" data-sheet-all="1">${allLabel}</button>`:''}
     </div>`);
   const sel=document.getElementById('sheetRowsSel');
-  sel.addEventListener('change',()=>{const r=sel.value==='5'?5:6;sheetRowsSave(r);document.querySelectorAll('[data-sheet-n]').forEach(el=>{el.textContent=sheetPagesText(Number(el.dataset.sheetN),r)})});
+  sel.addEventListener('change',()=>{const r=sel.value==='5'?5:6;sheetRowsSave(r);sheetRefreshInfo()});
+  document.querySelectorAll('[data-sheet-pick]').forEach(inp=>inp.addEventListener('input',sheetRefreshInfo));
+  document.querySelectorAll('[data-sheet-pick]').forEach(inp=>inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.querySelector(`[data-sheet-dl="${inp.dataset.sheetPick}"]`);if(b&&!b.disabled)b.click()}}));
 }
 function openPeopleCardDownload(){
   const keys=Object.keys(CARD_GROUPS);
@@ -2957,13 +3010,13 @@ function openPeopleCardDownload(){
   const items=[mk('Semua (Kepala Sekolah, Guru, Tenaga Kependidikan)',()=>true,'Kartu_Anggota_Kepsek_Guru_Tendik_F4.pdf')]
     .concat(keys.map(k=>mk(CARD_GROUPS[k].label,p=>p.key===k,`Kartu_Anggota_${safeFile(CARD_GROUPS[k].label)}_F4.pdf`)));
   if(!items[0].get().length){showToast('Belum ada data Kepala Sekolah, Guru, atau Tenaga Kependidikan.','error');return}
-  openSheetModal('🪪 Download Kartu Anggota Kepala Sekolah, Guru &amp; Tenaga Kependidikan','Satu file PDF berisi banyak kartu pada kertas F4 portrait.',items,'');
+  openSheetModal('🪪 Download Kartu Anggota Kepala Sekolah, Guru &amp; Tenaga Kependidikan','Satu file PDF berisi banyak kartu pada kertas F4 portrait. Untuk mengunduh nama tertentu saja, isi kolom “Pilih No.” (nomor urut dalam daftar), mis. 1,5,8.',items,'');
 }
 function openStudentCardDownload(){
   const all=allStudents();
-  const items=studentClassOrder().map(cls=>({label:cls,file:`Kartu_Anggota_Murid_${safeFile(cls)}_F4.pdf`,get:()=>all.filter(p=>p.cls===cls)}));
+  const items=studentClassOrder().map(cls=>({label:cls,file:`Kartu_Anggota_Murid_${safeFile(cls)}_F4.pdf`,get:()=>all.filter(p=>p.cls===cls),numOf:p=>p.idx+1}));
   if(!all.length){showToast('Belum ada data murid.','error');return}
-  openSheetModal('🪪 Download Kartu Anggota Murid per Kelas','Satu file PDF per kelas (mis. Kelas 1A), kertas F4 portrait, kartu berurutan sesuai Data Murid.',items,'⬇️ Download Semua Kelas (1 file per kelas)');
+  openSheetModal('🪪 Download Kartu Anggota Murid per Kelas','Satu file PDF per kelas (mis. Kelas 1A), kertas F4 portrait, kartu berurutan sesuai Data Murid. Untuk mengunduh murid tertentu saja, isi kolom “Pilih No.” pada kelasnya (No. sama seperti kolom No di tabel Data Murid kelas tersebut), mis. 1,5,8.',items,'⬇️ Download Semua Kelas (1 file per kelas)');
 }
 document.addEventListener('click',e=>{
   if(e.target.closest&&e.target.closest('#peopleCardAllBtn')){openPeopleCardDownload();return}
@@ -6011,12 +6064,25 @@ function lblSheetRange(){
   a=Math.max(1,Math.min(n,a));b=Math.max(1,Math.min(n,b));if(a>b){const t=a;a=b;b=t}
   return {a,b};
 }
+// v209: pilihan judul tertentu (acak). Kosong = pakai rentang Dari/Sampai seperti sebelumnya.
+function lblSheetTitles(){
+  const n=BOOKS.length,valid=[];for(let i=1;i<=n;i++)valid.push(i);
+  const raw=document.getElementById('lblSheetPick')?.value||'';
+  const r=window.sbParsePick(raw,valid);
+  if(r.empty){const {a,b}=lblSheetRange();const idxs=[];for(let i=a-1;i<b;i++)idxs.push(i);return {idxs,a,b,pick:false,tag:`${a}-${b}`}}
+  if(r.bad.length)return {idxs:[],pick:true,err:window.sbPickBadMsg(r.bad,valid,'katalog')};
+  if(!r.nums.length)return {idxs:[],pick:true,err:'Tidak ada judul yang dipilih.'};
+  return {idxs:r.nums.map(x=>x-1),pick:true,nums:r.nums,tag:window.sbPickTag(r.nums)};
+}
 function lblSheetInfo(){
   const info=document.getElementById('lblSheetInfo');if(!info)return;
-  const {a,b}=lblSheetRange(),rows=document.getElementById('lblSheetRows')?.value==='6'?6:7;
-  let cnt=0;for(let i=a-1;i<b;i++)cnt+=parseBookQtyValue(BOOKS[i]?.quantity);
+  const t=lblSheetTitles(),rows=document.getElementById('lblSheetRows')?.value==='6'?6:7;
+  if(t.err){info.textContent=t.err;info.style.color='#b91c1c';return}
+  info.style.color='';
+  let cnt=0;t.idxs.forEach(i=>{cnt+=parseBookQtyValue(BOOKS[i]?.quantity)});
   const mb=Math.max(1,Math.round(cnt*0.03));
-  info.textContent=`Judul No. ${a} – ${b} • ${cnt} label • ${Math.ceil(cnt/(LBLSHEET.cols*rows))} halaman F4 • perkiraan ukuran file ±${mb} MB`+(mb>120?' (besar: disarankan unduh per rentang judul agar tidak berat)':'');
+  const head=t.pick?`${t.idxs.length} judul terpilih (No. ${t.nums.slice(0,12).join(', ')}${t.nums.length>12?', ...':''})`:`Judul No. ${t.a} – ${t.b}`;
+  info.textContent=`${head} • ${cnt} label • ${Math.ceil(cnt/(LBLSHEET.cols*rows))} halaman F4 • perkiraan ukuran file ±${mb} MB`+(mb>120?' (besar: disarankan unduh per rentang judul agar tidak berat)':'');
 }
 function openLabelSheetModal(){
   if(!BOOKS.length){showToast('Belum ada data buku di katalog.','error');return}
@@ -6027,6 +6093,7 @@ function openLabelSheetModal(){
       <div class="field"><label>Dari judul No.</label><input id="lblSheetFrom" type="number" min="1" max="${BOOKS.length}" value="1"></div>
       <div class="field"><label>Sampai judul No.</label><input id="lblSheetTo" type="number" min="1" max="${BOOKS.length}" value="${BOOKS.length}"></div>
     </div>
+    <div class="field" style="margin:0 0 10px"><label>Atau pilih judul tertentu saja (opsional). Isi No. judul dipisah koma / rentang, mis. 1,5,8 atau 3-6,10. Bila diisi, kolom Dari/Sampai diabaikan; semua eksemplar judul terpilih dicetak.</label><input id="lblSheetPick" type="text" autocomplete="off" placeholder="mis. 1,5,8"></div>
     <div class="field" style="margin:0 0 10px"><label>Susunan label per halaman</label>
       <select id="lblSheetRows"><option value="7" ${rows===7?'selected':''}>14 label per halaman (2 × 7), margin atas/bawah 7,5 mm</option><option value="6" ${rows===6?'selected':''}>12 label per halaman (2 × 6), margin atas/bawah 3 cm (aman untuk semua printer)</option></select></div>
     <div id="lblSheetInfo" class="muted" style="font-size:13px"></div>
@@ -6036,7 +6103,7 @@ function openLabelSheetModal(){
       <button class="btn btn-outline" onclick="closeModal()">Tutup</button>
       <button class="btn btn-primary" id="lblSheetGo">⬇️ Download Satu File PDF</button>
     </div>`);
-  ['lblSheetFrom','lblSheetTo','lblSheetRows'].forEach(id=>document.getElementById(id).addEventListener('input',lblSheetInfo));
+  ['lblSheetFrom','lblSheetTo','lblSheetRows','lblSheetPick'].forEach(id=>document.getElementById(id).addEventListener('input',lblSheetInfo));
   document.getElementById('lblSheetRows').addEventListener('change',e=>{try{localStorage.setItem(LBLSHEET_KEY,e.target.value==='6'?'6':'7')}catch(err){}});
   document.getElementById('lblSheetGo').addEventListener('click',downloadLabelSheet);
   lblSheetInfo();
@@ -6044,26 +6111,26 @@ function openLabelSheetModal(){
 async function downloadLabelSheet(){
   if(_lblSheetBusy)return;
   const st=document.getElementById('lblSheetStatus'),go=document.getElementById('lblSheetGo');
-  const {a,b}=lblSheetRange(),rows=document.getElementById('lblSheetRows')?.value==='6'?6:7;
+  const rows=document.getElementById('lblSheetRows')?.value==='6'?6:7;
   _lblSheetBusy=true;if(go)go.disabled=true;
   try{
+    const sel=lblSheetTitles();if(sel.err)throw new Error(sel.err);
+    const a=sel.pick?sel.nums[0]:sel.a,b=sel.pick?sel.nums[sel.nums.length-1]:sel.b;
     const labels=[];
-    let acc=accessionStartForBook(a-1);
-    for(let i=a-1;i<b;i++){
-      const q=parseBookQtyValue(BOOKS[i]?.quantity);
-      if(st)st.textContent=`Menyiapkan label: judul ${i+1-(a-1)} dari ${b-a+1} (${labels.length} label)...`;
-      await downloadLabelByBook(i,{collect:labels,startAcc:acc});
-      acc+=q;
-      if(i%3===2)await new Promise(r=>setTimeout(r,0));
+    for(let k=0;k<sel.idxs.length;k++){
+      const i=sel.idxs[k];
+      if(st)st.textContent=`Menyiapkan label: judul ${k+1} dari ${sel.idxs.length} (${labels.length} label)...`;
+      await downloadLabelByBook(i,{collect:labels,startAcc:accessionStartForBook(i)});
+      if(k%3===2)await new Promise(r=>setTimeout(r,0));
     }
     if(!labels.length)throw new Error('Tidak ada label yang dibuat.');
     if(st)st.textContent=`Menyusun ${labels.length} label menjadi satu file PDF...`;
     await new Promise(r=>setTimeout(r,20));
     const blob=buildLabelSheetPdf(labels,rows);
     const url=URL.createObjectURL(blob),el=document.createElement('a');
-    el.href=url;el.download=`Label_Buku_F4_Judul_${a}-${b}.pdf`;document.body.appendChild(el);el.click();el.remove();
+    el.href=url;el.download=`Label_Buku_F4_Judul_${sel.tag}.pdf`;document.body.appendChild(el);el.click();el.remove();
     setTimeout(()=>URL.revokeObjectURL(url),10000);
-    const msg=`${labels.length} label (judul No. ${a}–${b}) tersimpan dalam satu file PDF F4, ${Math.ceil(labels.length/(LBLSHEET.cols*rows))} halaman.`;
+    const msg=`${labels.length} label (${sel.pick?'judul No. '+sel.nums.join(', '):`judul No. ${a}–${b}`}) tersimpan dalam satu file PDF F4, ${Math.ceil(labels.length/(LBLSHEET.cols*rows))} halaman.`;
     if(st)st.textContent=msg;showToast(msg,'success');
   }catch(err){
     console.error(err);
@@ -6163,14 +6230,30 @@ function catSheetRange(){
   if(!Number.isFinite(a))a=1;if(!Number.isFinite(b))b=n;a=Math.min(Math.max(1,a),n);b=Math.min(Math.max(1,b),n);if(a>b)[a,b]=[b,a];
   const mode=document.getElementById('catSheetMode')?.value==='one'?'one':'qty';return {a,b,mode};
 }
-function catSheetItems(a,b,mode){
-  const out=[];for(let i=a-1;i<b;i++){const rec=normalizeBookRecord(BOOKS[i]);if(!rec.title)continue;
+// v209: pilihan judul tertentu (acak). Kosong = pakai rentang Dari/Sampai seperti sebelumnya.
+function catSheetTitles(){
+  const n=BOOKS.length,valid=[];for(let i=1;i<=n;i++)valid.push(i);
+  const r=window.sbParsePick(document.getElementById('catSheetPick')?.value||'',valid);
+  const {a,b,mode}=catSheetRange();
+  if(r.empty){const idxs=[];for(let i=a-1;i<b;i++)idxs.push(i);return {idxs,a,b,mode,pick:false,tag:`${a}-${b}`}}
+  if(r.bad.length)return {idxs:[],mode,pick:true,err:window.sbPickBadMsg(r.bad,valid,'katalog')};
+  if(!r.nums.length)return {idxs:[],mode,pick:true,err:'Tidak ada judul yang dipilih.'};
+  return {idxs:r.nums.map(x=>x-1),mode,pick:true,nums:r.nums,tag:window.sbPickTag(r.nums)};
+}
+function catSheetItems(a,b,mode,idxs){
+  const list=idxs||(()=>{const t=[];for(let i=a-1;i<b;i++)t.push(i);return t})();
+  const out=[];for(const i of list){const rec=normalizeBookRecord(BOOKS[i]);if(!rec.title)continue;
     const qty=parseBookQtyValue(rec.quantity),n=mode==='one'?1:qty;for(let k=0;k<n;k++)out.push({b:rec,qty});}
   return out;
 }
 function catSheetInfo(){
-  const {a,b,mode}=catSheetRange(),n=catSheetItems(a,b,mode).length,el=document.getElementById('catSheetInfo');
-  if(el)el.textContent=`Judul No. ${a}–${b}: ${n} kartu katalog • ${Math.max(1,Math.ceil(n/CATSHEET.rows))} halaman F4`;
+  const el=document.getElementById('catSheetInfo');if(!el)return;
+  const t=catSheetTitles();
+  if(t.err){el.textContent=t.err;el.style.color='#b91c1c';return}
+  el.style.color='';
+  const n=catSheetItems(t.a,t.b,t.mode,t.idxs).length;
+  const head=t.pick?`${t.idxs.length} judul terpilih (No. ${t.nums.slice(0,12).join(', ')}${t.nums.length>12?', ...':''})`:`Judul No. ${t.a}–${t.b}`;
+  el.textContent=`${head}: ${n} kartu katalog • ${Math.max(1,Math.ceil(n/CATSHEET.rows))} halaman F4`;
 }
 function openCatSheetModal(){
   if(!BOOKS.length){showToast('Belum ada data buku di katalog.','error');return}
@@ -6180,6 +6263,7 @@ function openCatSheetModal(){
       <div class="field"><label>Dari judul No.</label><input id="catSheetFrom" type="number" min="1" max="${BOOKS.length}" value="1"></div>
       <div class="field"><label>Sampai judul No.</label><input id="catSheetTo" type="number" min="1" max="${BOOKS.length}" value="${BOOKS.length}"></div>
     </div>
+    <div class="field" style="margin:0 0 10px"><label>Atau pilih judul tertentu saja (opsional). Isi No. judul dipisah koma / rentang, mis. 1,5,8 atau 3-6,10. Bila diisi, kolom Dari/Sampai diabaikan.</label><input id="catSheetPick" type="text" autocomplete="off" placeholder="mis. 1,5,8"></div>
     <div class="field" style="margin:0 0 10px"><label>Jumlah kartu per judul</label>
       <select id="catSheetMode"><option value="qty" selected>Sesuai jumlah buku (satu kartu per eksemplar, sama seperti unduhan Excel per judul)</option><option value="one">Satu kartu per judul</option></select></div>
     <div id="catSheetInfo" class="muted" style="font-size:13px"></div>
@@ -6189,21 +6273,31 @@ function openCatSheetModal(){
       <button class="btn btn-outline" onclick="closeModal()">Tutup</button>
       <button class="btn btn-primary" id="catSheetGo">⬇️ Download Satu File PDF</button>
     </div>`);
-  ['catSheetFrom','catSheetTo','catSheetMode'].forEach(id=>document.getElementById(id).addEventListener('input',catSheetInfo));
+  ['catSheetFrom','catSheetTo','catSheetMode','catSheetPick'].forEach(id=>document.getElementById(id).addEventListener('input',catSheetInfo));
+  // v209: saat memilih judul tertentu, bawaan = satu kartu per judul (tetap bisa diganti manual ke "sesuai jumlah buku")
+  { let modeTouched=false,pickWas=false;
+    document.getElementById('catSheetMode').addEventListener('change',()=>{modeTouched=true});
+    document.getElementById('catSheetPick').addEventListener('input',e=>{
+      const has=!!e.target.value.trim();
+      if(has&&!pickWas&&!modeTouched){document.getElementById('catSheetMode').value='one';catSheetInfo()}
+      pickWas=has;
+    }); }
   document.getElementById('catSheetGo').addEventListener('click',downloadCatSheet);
   catSheetInfo();
 }
 async function downloadCatSheet(){
   if(_catSheetBusy)return;
   const st=document.getElementById('catSheetStatus'),go=document.getElementById('catSheetGo');
-  const {a,b,mode}=catSheetRange();_catSheetBusy=true;if(go)go.disabled=true;
+  _catSheetBusy=true;if(go)go.disabled=true;
   try{
-    const items=catSheetItems(a,b,mode);if(!items.length)throw new Error('Tidak ada kartu katalog yang dibuat.');
+    const sel=catSheetTitles();if(sel.err)throw new Error(sel.err);
+    const a=sel.pick?sel.nums[0]:sel.a,b=sel.pick?sel.nums[sel.nums.length-1]:sel.b;
+    const items=catSheetItems(sel.a,sel.b,sel.mode,sel.idxs);if(!items.length)throw new Error('Tidak ada kartu katalog yang dibuat.');
     const blob=await catSheetPdf(items,(i,n)=>{if(st)st.textContent=`Menyiapkan kartu katalog ${i} dari ${n}...`});
     const url=URL.createObjectURL(blob),el=document.createElement('a');
-    el.href=url;el.download=`Katalog_Buku_F4_Judul_${a}-${b}.pdf`;document.body.appendChild(el);el.click();el.remove();
+    el.href=url;el.download=`Katalog_Buku_F4_Judul_${sel.tag}.pdf`;document.body.appendChild(el);el.click();el.remove();
     setTimeout(()=>URL.revokeObjectURL(url),120000);
-    const msg=`${items.length} kartu katalog (judul No. ${a}–${b}) tersimpan dalam satu file PDF F4, ${Math.ceil(items.length/CATSHEET.rows)} halaman.`;
+    const msg=`${items.length} kartu katalog (${sel.pick?'judul No. '+sel.nums.join(', '):`judul No. ${a}–${b}`}) tersimpan dalam satu file PDF F4, ${Math.ceil(items.length/CATSHEET.rows)} halaman.`;
     if(st)st.textContent=msg;showToast(msg,'success');
   }catch(err){
     console.error(err);const m='Gagal membuat file katalog: '+(err?.message||'terjadi kesalahan');
@@ -7290,15 +7384,32 @@ function openBulkLoanCards(searchId){
   if(!nAll){showToast('Tidak ada buku pada katalog.','error');return}
   openModal(`<h3>🪪 Download Kartu Peminjaman Buku</h3>
     <div class="muted" style="margin-bottom:10px">Hasil berupa PDF kertas F4 portrait, kartu tersusun seperti kartu anggota (4 kartu per halaman). Jumlah kartu sama dengan jumlah buku per judul pada Katalog (satu kartu per eksemplar), ukuran tiap kartu 7,5 cm × 12,5 cm. Peminjam pada tanggal yang sama diisi ke kartu berbeda (kartu 1, kartu 2, dst.); peminjam pada tanggal lain mengisi kartu pertama. Tgl. Pinjam, Tgl. Kembali, dan Nama Peminjam terisi otomatis dari data Meminjam Buku dan Mengembalikan Buku. Mengikuti kata kunci pada kotak pencarian katalog bila diisi.</div>
+    <div class="field"><label>Atau pilih judul tertentu saja (opsional). Isi No. judul pada Katalog Buku dipisah koma / rentang, mis. 1,5,8 atau 3-6,10. Bila diisi, pilihan di bawah dan kotak pencarian diabaikan; semua kartu (eksemplar) judul terpilih diunduh.</label>
+      <input id="bulkLoanPick" type="text" autocomplete="off" placeholder="mis. 1,5,8"><div class="muted" id="bulkLoanPickInfo" style="font-size:12px;margin-top:4px"></div></div>
     <div class="field"><label>Kartu yang diunduh</label>
       <select id="bulkLoanScope"><option value="loaned" ${nLoaned?'selected':''}>Hanya buku yang sudah pernah dipinjam (${nLoaned} judul)</option><option value="all" ${nLoaned?'':'selected'}>Semua buku (${nAll} judul)</option></select></div>
     <div class="muted" id="bulkLoanNote" style="margin-top:8px;font-size:12px">Jumlah kartu besar akan dipecah menjadi beberapa file PDF (maks. ${BULK_PER_FILE} kartu per file). Cetak dengan skala 100% / Actual Size pada kertas F4. Bila browser menanyakan izin unduh banyak file, pilih Izinkan.</div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap">
       <button class="btn btn-outline" onclick="closeModal()">Tutup</button>
       <button class="btn btn-primary" id="bulkLoanGo">⬇️ Download PDF</button></div>`);
+  // v209: pilihan judul tertentu (acak)
+  const bulkPickParse=()=>{const n=BOOKS.length,valid=[];for(let i=1;i<=n;i++)valid.push(i);return {r:window.sbParsePick(document.getElementById('bulkLoanPick').value,valid),valid}};
+  const bulkPickInfo=()=>{
+    const el=document.getElementById('bulkLoanPickInfo'),sc=document.getElementById('bulkLoanScope');if(!el)return;
+    const {r,valid}=bulkPickParse();
+    if(sc)sc.disabled=!r.empty;
+    if(r.empty){el.textContent='';el.style.color='';return}
+    if(r.bad.length){el.textContent=window.sbPickBadMsg(r.bad,valid,'katalog');el.style.color='#b91c1c';return}
+    let cards=0;r.nums.forEach(x=>{const inf=loanInfo(x-1,1);cards+=inf?inf.pages.length:0});
+    el.style.color='';el.textContent=`${r.nums.length} judul terpilih: ${r.nums.slice(0,10).map(x=>x+'. '+(normalizeBookRecord(BOOKS[x-1]).title||'')).join(' • ')}${r.nums.length>10?' • ...':''} — ${cards} kartu • ${Math.ceil(cards/(SH_COLS*SH_ROWS))} halaman F4`;
+  };
+  document.getElementById('bulkLoanPick').addEventListener('input',bulkPickInfo);
   document.getElementById('bulkLoanGo').addEventListener('click',async()=>{
     const btn=document.getElementById('bulkLoanGo');
-    const all=bulkTargets(document.getElementById('bulkLoanScope').value==='loaned');
+    const pk=bulkPickParse();
+    if(!pk.r.empty&&pk.r.bad.length){showToast(window.sbPickBadMsg(pk.r.bad,pk.valid,'katalog'),'error');return}
+    if(!pk.r.empty&&!pk.r.nums.length){showToast('Tidak ada judul yang dipilih.','error');return}
+    const all=pk.r.empty?bulkTargets(document.getElementById('bulkLoanScope').value==='loaned'):pk.r.nums.map(x=>({idx:x-1,copy:1}));
     if(!all.length){showToast('Belum ada buku yang pernah dipinjam.','error');return}
     btn.disabled=true;
     try{
@@ -7309,7 +7420,7 @@ function openBulkLoanCards(searchId){
       for(let f=0;f<files;f++){
         const chunk=chunks[f];
         const blob=await buildLoanSheetFromTargets(chunk,(i,n)=>{btn.textContent=`Menyiapkan ${files>1?`file ${f+1}/${files} `:''}${i}/${n}...`});
-        saveBlob(blob,`Kartu_Peminjaman_Buku_F4${files>1?`_bagian_${f+1}`:''}.pdf`);
+        saveBlob(blob,`Kartu_Peminjaman_Buku_F4${pk.r.empty?'':'_Judul_'+window.sbPickTag(pk.r.nums)}${files>1?`_bagian_${f+1}`:''}.pdf`);
         if(f<files-1)await new Promise(r=>setTimeout(r,900));   /* v181: jeda agar browser mengizinkan unduh beberapa file */
       }
       showToast(`${totalCards} kartu peminjaman berhasil diunduh${files>1?` (${files} file PDF)`:''}.`,'success');closeModal();
