@@ -1,8 +1,9 @@
 {
   "name": "Perpustakaan Senang Baca",
   "short_name": "Senang Baca",
+  "description": "Aplikasi perpustakaan digital cepat & hemat kuota berbasis Cloudflare D1 dengan dukungan scan barcode.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
-  "theme_color": "#0f172a"
+  "theme_color": "#1e40af"
 }

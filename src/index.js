@@ -1,158 +1,269 @@
-/**
- * Perpustakaan "Senang Baca" - Cloudflare Worker + D1 (Optimized Anti Read/Write Spike)
- * Fokus perbaikan hanya pada efisiensi read/write D1:
- * 1. Menggunakan env.DB.batch() untuk input kunjungan/peminjaman massal.
- * 2. Conditional upsert (INSERT ... ON CONFLICT DO NOTHING / WHERE) agar tidak menulis ulang data identik.
- * 3. Semua query SELECT memakai kolom spesifik & WHERE ber-index (tanpa full table scan).
- * 4. Cache-Control pada katalog buku dan data anggota agar tidak spam read ke D1.
- */
+const FINE_PER_DAY = 1000; // Denda keterlambatan Rp 1.000 / hari
+const DEFAULT_LOAN_DAYS = 7;
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...extraHeaders,
+    },
+  });
+}
+
+function calcLateDays(dueDateStr, returnedAtStr = null) {
+  const due = new Date(dueDateStr + "T00:00:00");
+  const compare = returnedAtStr ? new Date(returnedAtStr + "T00:00:00") : new Date();
+  compare.setHours(0, 0, 0, 0);
+  const diffMs = compare.getTime() - due.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  return diffDays > 0 ? diffDays : 0;
+}
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    const path = url.pathname;
+    const { pathname, searchParams } = url;
     const method = request.method;
 
-    const corsHeaders = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    };
-
-    if (method === "OPTIONS") {
-      return new Response(null, { headers: corsHeaders });
+    // 1. Statistik Ringkas
+    if (pathname === "/api/stats" && method === "GET") {
+      const [books, members, activeLoans, overdueLoans] = await env.DB.batch([
+        env.DB.prepare("SELECT COUNT(*) as total, COALESCE(SUM(stock_available), 0) as available FROM books"),
+        env.DB.prepare("SELECT COUNT(*) as total FROM members"),
+        env.DB.prepare("SELECT COUNT(*) as total FROM loans WHERE status = 'dipinjam'"),
+        env.DB.prepare("SELECT COUNT(*) as total FROM loans WHERE status = 'dipinjam' AND due_date < date('now', 'localtime')"),
+      ]);
+      return json({
+        total_books: books.results[0].total,
+        available_copies: books.results[0].available,
+        total_members: members.results[0].total,
+        active_loans: activeLoans.results[0].total,
+        overdue_loans: overdueLoans.results[0].total,
+      });
     }
 
-    try {
-      // 1. GET /api/members (di-cache 5 menit di browser/edge)
-      if (path === "/api/members" && method === "GET") {
-        const kelas = url.searchParams.get("kelas");
-        let stmt;
-        if (kelas) {
-          stmt = env.DB.prepare(
-            "SELECT id, member_code, name, role, kelas FROM members WHERE active = 1 AND kelas = ? ORDER BY name ASC"
-          ).bind(kelas);
-        } else {
-          stmt = env.DB.prepare(
-            "SELECT id, member_code, name, role, kelas FROM members WHERE active = 1 ORDER BY name ASC LIMIT 200"
-          );
+    // 2. Daftar / Pencarian Buku (FTS5 + Pagination)
+    if (pathname === "/api/books" && method === "GET") {
+      const q = (searchParams.get("q") || "").trim();
+      const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+      const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
+      const offset = (page - 1) * limit;
+
+      if (q) {
+        // Bersihkan karakter khusus FTS5 lalu tambahkan prefix wildcard *
+        const ftsQuery = q
+          .replace(/[^\w\s]/g, " ")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((t) => `"${t}"*`)
+          .join(" AND ");
+
+        if (ftsQuery) {
+          const { results } = await env.DB.prepare(
+            `SELECT b.* FROM books b
+             JOIN books_fts f ON b.id = f.rowid
+             WHERE books_fts MATCH ?
+             ORDER BY rank
+             LIMIT ? OFFSET ?`
+          )
+            .bind(ftsQuery, limit, offset)
+            .all();
+          return json({ data: results, page, limit });
         }
-        const { results } = await stmt.all();
-        return Response.json(results, {
-          headers: { ...corsHeaders, "Cache-Control": "public, max-age=300" },
-        });
       }
 
-      // 2. GET /api/books?q=...&limit=50 (pagination + cache ringan)
-      if (path === "/api/books" && method === "GET") {
-        const q = (url.searchParams.get("q") || "").trim();
-        const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 100);
-        const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
+      const { results } = await env.DB.prepare(
+        "SELECT * FROM books ORDER BY id DESC LIMIT ? OFFSET ?"
+      )
+        .bind(limit, offset)
+        .all();
 
-        let stmt;
-        if (q) {
-          const pattern = `%${q}%`;
-          stmt = env.DB.prepare(
-            "SELECT id, book_code, title, author, category, stock FROM books WHERE active = 1 AND (title LIKE ? OR author LIKE ? OR book_code LIKE ?) ORDER BY title ASC LIMIT ? OFFSET ?"
-          ).bind(pattern, pattern, pattern, limit, offset);
-        } else {
-          stmt = env.DB.prepare(
-            "SELECT id, book_code, title, author, category, stock FROM books WHERE active = 1 ORDER BY title ASC LIMIT ? OFFSET ?"
-          ).bind(limit, offset);
-        }
-        const { results } = await stmt.all();
-        return Response.json(results, {
-          headers: { ...corsHeaders, "Cache-Control": "public, max-age=120" },
-        });
-      }
-
-      // 3. GET /api/visits?date=YYYY-MM-DD (menggunakan index idx_visits_date)
-      if (path === "/api/visits" && method === "GET") {
-        const date = url.searchParams.get("date");
-        if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-          return Response.json({ error: "Format tanggal harus YYYY-MM-DD" }, { status: 400, headers: corsHeaders });
-        }
-
-        const { results } = await env.DB.prepare(`
-          SELECT v.id, v.visit_date, v.member_id, m.member_code, m.name, m.kelas, v.purpose
-          FROM visits v
-          INNER JOIN members m ON m.id = v.member_id
-          WHERE v.visit_date = ?
-          ORDER BY v.id DESC
-        `)
-          .bind(date)
-          .all();
-
-        return Response.json(results, {
-          headers: { ...corsHeaders, "Cache-Control": "no-store" },
-        });
-      }
-
-      // 4. POST /api/visits/batch (1 transaksi batch, anti-duplikasi di hari yang sama)
-      if (path === "/api/visits/batch" && method === "POST") {
-        const body = await request.json();
-        const { visit_date, records } = body;
-
-        if (!visit_date || !/^\d{4}-\d{2}-\d{2}$/.test(visit_date)) {
-          return Response.json({ error: "Format visit_date tidak valid" }, { status: 400, headers: corsHeaders });
-        }
-        if (!Array.isArray(records) || records.length === 0 || records.length > 100) {
-          return Response.json({ error: "records harus berupa array (maks 100)" }, { status: 400, headers: corsHeaders });
-        }
-
-        const stmt = env.DB.prepare(`
-          INSERT INTO visits (visit_date, member_id, purpose)
-          VALUES (?, ?, ?)
-          ON CONFLICT(visit_date, member_id) DO NOTHING
-        `);
-
-        const batchStmts = [];
-        for (const r of records) {
-          const mid = Number(r.member_id);
-          const purpose = String(r.purpose || "membaca").slice(0, 50);
-          if (!Number.isInteger(mid)) continue;
-          batchStmts.push(stmt.bind(visit_date, mid, purpose));
-        }
-
-        if (batchStmts.length === 0) {
-          return Response.json({ error: "Tidak ada data kunjungan valid" }, { status: 400, headers: corsHeaders });
-        }
-
-        await env.DB.batch(batchStmts);
-        return Response.json({ ok: true, processed: batchStmts.length, visit_date }, { headers: corsHeaders });
-      }
-
-      // 5. GET /api/loans?status=dipinjam (menggunakan index idx_loans_status_date)
-      if (path === "/api/loans" && method === "GET") {
-        const status = url.searchParams.get("status") === "kembali" ? "kembali" : "dipinjam";
-        const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 100);
-
-        const { results } = await env.DB.prepare(`
-          SELECT l.id, l.loan_date, l.due_date, l.return_date, l.status,
-                 m.member_code, m.name AS member_name, m.kelas,
-                 b.book_code, b.title AS book_title
-          FROM loans l
-          INNER JOIN members m ON m.id = l.member_id
-          INNER JOIN books b ON b.id = l.book_id
-          WHERE l.status = ?
-          ORDER BY l.loan_date DESC
-          LIMIT ?
-        `)
-          .bind(status, limit)
-          .all();
-
-        return Response.json(results, {
-          headers: { ...corsHeaders, "Cache-Control": "no-store" },
-        });
-      }
-
-      // Fallback ke aset statis (public/) termasuk ikon, kop surat, kartu template, katalog_full.tsv
-      return env.ASSETS.fetch(request);
-    } catch (err) {
-      return Response.json(
-        { error: "Terjadi kesalahan server", detail: err.message },
-        { status: 500, headers: corsHeaders }
-      );
+      return json({ data: results, page, limit });
     }
+
+    // 3. Cari Buku Berdasarkan ISBN / Barcode (Sangat cepat karena INDEX unik)
+    if (pathname.startsWith("/api/books/isbn/") && method === "GET") {
+      const isbn = decodeURIComponent(pathname.replace("/api/books/isbn/", "")).trim();
+      const book = await env.DB.prepare("SELECT * FROM books WHERE isbn = ?").bind(isbn).first();
+      if (!book) return json({ error: "Buku dengan barcode/ISBN tersebut tidak ditemukan." }, 404);
+      return json(book);
+    }
+
+    // 4. Tambah Buku Baru
+    if (pathname === "/api/books" && method === "POST") {
+      const body = await request.json();
+      const { isbn, title, author, category = "Umum", year = null, stock_total = 1, location = "" } = body;
+      if (!isbn || !title || !author) {
+        return json({ error: "ISBN, judul, dan penulis wajib diisi." }, 400);
+      }
+      const stock = Math.max(1, parseInt(stock_total, 10) || 1);
+      try {
+        await env.DB.prepare(
+          `INSERT INTO books (isbn, title, author, category, year, stock_total, stock_available, location)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(isbn.trim(), title.trim(), author.trim(), category.trim(), year, stock, stock, location.trim())
+          .run();
+        return json({ message: "Buku berhasil ditambahkan." }, 201);
+      } catch (e) {
+        return json({ error: "ISBN sudah terdaftar atau data tidak valid." }, 400);
+      }
+    }
+
+    // 5. Hapus Buku
+    if (pathname.startsWith("/api/books/") && method === "DELETE") {
+      const id = pathname.replace("/api/books/", "");
+      await env.DB.prepare("DELETE FROM books WHERE id = ?").bind(id).run();
+      return json({ message: "Buku berhasil dihapus." });
+    }
+
+    // 6. Anggota (List & Tambah)
+    if (pathname === "/api/members" && method === "GET") {
+      const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+      const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
+      const offset = (page - 1) * limit;
+      const { results } = await env.DB.prepare(
+        "SELECT * FROM members ORDER BY id DESC LIMIT ? OFFSET ?"
+      )
+        .bind(limit, offset)
+        .all();
+      return json({ data: results, page, limit });
+    }
+
+    if (pathname === "/api/members" && method === "POST") {
+      const body = await request.json();
+      const { member_code, name, phone = "", class_or_dept = "" } = body;
+      if (!member_code || !name) {
+        return json({ error: "Kode anggota dan nama wajib diisi." }, 400);
+      }
+      try {
+        await env.DB.prepare(
+          "INSERT INTO members (member_code, name, phone, class_or_dept) VALUES (?, ?, ?, ?)"
+        )
+          .bind(member_code.trim(), name.trim(), phone.trim(), class_or_dept.trim())
+          .run();
+        return json({ message: "Anggota berhasil ditambahkan." }, 201);
+      } catch (e) {
+        return json({ error: "Kode anggota sudah terdaftar." }, 400);
+      }
+    }
+
+    // 7. Daftar Peminjaman (Otomatis hitung keterlambatan & estimasi denda)
+    if (pathname === "/api/loans" && method === "GET") {
+      const status = searchParams.get("status") || "all";
+      const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+      const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "30", 10)));
+      const offset = (page - 1) * limit;
+
+      let query = `
+        SELECT l.*, b.isbn, b.title as book_title, m.member_code, m.name as member_name
+        FROM loans l
+        JOIN books b ON l.book_id = b.id
+        JOIN members m ON l.member_id = m.id
+      `;
+      const params = [];
+      if (status === "dipinjam" || status === "kembali") {
+        query += " WHERE l.status = ?";
+        params.push(status);
+      }
+      query += " ORDER BY l.id DESC LIMIT ? OFFSET ?";
+      params.push(limit, offset);
+
+      const { results } = await env.DB.prepare(query).bind(...params).all();
+      const enriched = results.map((row) => {
+        const lateDays =
+          row.status === "dipinjam"
+            ? calcLateDays(row.due_date)
+            : calcLateDays(row.due_date, row.returned_at);
+        const estimatedFine = row.status === "dipinjam" ? lateDays * FINE_PER_DAY : row.fine_amount;
+        return { ...row, late_days: lateDays, estimated_fine: estimatedFine };
+      });
+      return json({ data: enriched, page, limit, fine_per_day: FINE_PER_DAY });
+    }
+
+    // 8. Transaksi Pinjam Buku (Gunakan ISBN + Kode Anggota)
+    if (pathname === "/api/loans" && method === "POST") {
+      const body = await request.json();
+      const { isbn, member_code, days = DEFAULT_LOAN_DAYS } = body;
+      if (!isbn || !member_code) {
+        return json({ error: "ISBN buku dan kode anggota wajib diisi." }, 400);
+      }
+
+      const book = await env.DB.prepare("SELECT * FROM books WHERE isbn = ?").bind(isbn.trim()).first();
+      if (!book) return json({ error: "Buku tidak ditemukan." }, 404);
+      if (book.stock_available <= 0) return json({ error: "Stok buku sedang habis." }, 400);
+
+      const member = await env.DB.prepare("SELECT * FROM members WHERE member_code = ?")
+        .bind(member_code.trim())
+        .first();
+      if (!member) return json({ error: "Anggota tidak ditemukan." }, 404);
+
+      const due = new Date();
+      due.setDate(due.getDate() + (parseInt(days, 10) || DEFAULT_LOAN_DAYS));
+      const dueDateStr = due.toISOString().split("T")[0];
+
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO loans (book_id, member_id, due_date, status) VALUES (?, ?, ?, 'dipinjam')"
+        ).bind(book.id, member.id, dueDateStr),
+        env.DB.prepare(
+          "UPDATE books SET stock_available = stock_available - 1 WHERE id = ?"
+        ).bind(book.id),
+      ]);
+
+      return json({ message: `Berhasil meminjam "${book.title}" hingga ${dueDateStr}.` }, 201);
+    }
+
+    // 9. Pengembalian Buku
+    if (pathname.startsWith("/api/loans/") && pathname.endsWith("/return") && method === "POST") {
+      const id = pathname.split("/")[3];
+      const loan = await env.DB.prepare("SELECT * FROM loans WHERE id = ?").bind(id).first();
+      if (!loan) return json({ error: "Data peminjaman tidak ditemukan." }, 404);
+      if (loan.status === "kembali") return json({ error: "Buku sudah dikembalikan." }, 400);
+
+      const todayStr = new Date().toISOString().split("T")[0];
+      const lateDays = calcLateDays(loan.due_date, todayStr);
+      const fineAmount = lateDays * FINE_PER_DAY;
+
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE loans SET status = 'kembali', returned_at = ?, fine_amount = ? WHERE id = ?"
+        ).bind(todayStr, fineAmount, loan.id),
+        env.DB.prepare(
+          "UPDATE books SET stock_available = stock_available + 1 WHERE id = ?"
+        ).bind(loan.book_id),
+      ]);
+
+      return json({
+        message: "Buku berhasil dikembalikan.",
+        late_days: lateDays,
+        fine_amount: fineAmount,
+      });
+    }
+
+    // 10. Ekspor Data (untuk diubah ke CSV di browser)
+    if (pathname === "/api/export/books" && method === "GET") {
+      const { results } = await env.DB.prepare(
+        "SELECT isbn, title, author, category, year, stock_total, stock_available, location FROM books ORDER BY id DESC"
+      ).all();
+      return json({ data: results });
+    }
+
+    if (pathname === "/api/export/loans" && method === "GET") {
+      const { results } = await env.DB.prepare(
+        `SELECT l.id, b.isbn, b.title, m.member_code, m.name as member_name,
+                l.borrowed_at, l.due_date, l.returned_at, l.status, l.fine_amount
+         FROM loans l
+         JOIN books b ON l.book_id = b.id
+         JOIN members m ON l.member_id = m.id
+         ORDER BY l.id DESC`
+      ).all();
+      return json({ data: results });
+    }
+
+    // Fallback ke aset statis (public/index.html, dll.)
+    return env.ASSETS.fetch(request);
   },
 };

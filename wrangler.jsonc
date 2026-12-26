@@ -1,7 +1,8 @@
 {
-  "name": "perpustakaan-senang-baca-optimized",
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "perpustakaan-senang-baca",
   "main": "src/index.js",
-  "compatibility_date": "2026-01-01",
+  "compatibility_date": "2025-01-01",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"
@@ -9,8 +10,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "perpustakaan-senang-baca-db",
-      "database_id": "GANTI_DENGAN_DATABASE_ID_ANDA"
+      "database_name": "perpustakaan_db",
+      "database_id": "GANTI-DENGAN-DATABASE-ID-ANDA"
     }
   ]
 }

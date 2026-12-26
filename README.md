@@ -1,31 +1,16 @@
-# Perpustakaan "Senang Baca" (Optimized Anti Read/Write Spike D1)
+# Perpustakaan Senang Baca (Enhanced Cloudflare D1 Edition)
 
-Paket ini difokuskan **hanya pada perbaikan efisiensi read dan write Cloudflare D1** tanpa mengubah fitur atau aset lain dari repositori Anda (`kartu_template_anggota.png`, `kartu_template_murid.png`, `kop_surat.jpg`, `logo_perpustakaan.jpg`, `katalog_full.tsv`, ikon PWA, dll.).
+Aplikasi manajemen perpustakaan berbasis **Cloudflare Workers + D1 + PWA** yang sudah dioptimasi dengan:
+1. **INDEX lengkap & Paginasi Ketat** (`LIMIT`/`OFFSET`) untuk menghemat *rows read* D1.
+2. **SQLite FTS5 (Full-Text Search)** + *trigger* sinkronisasi otomatis agar pencarian judul, penulis, ISBN, dan kategori super cepat.
+3. **Dual-Mode Barcode Scanner**: mendukung **kamera HP** (`html5-qrcode` untuk barcode garis EAN-13, EAN-8, Code 128, Code 39, & QR Code) sekaligus **scanner eksternal USB/Bluetooth** (mode HID keyboard).
+4. **Indikator Jatuh Tempo & Kalkulasi Denda Otomatis** (default Rp 1.000/hari keterlambatan).
+5. **Ekspor Laporan CSV** langsung dari browser untuk daftar buku dan riwayat peminjaman.
+6. **Optimasi Cache PWA** pada `public/_headers` dan `public/sw.js`.
 
-## Optimasi Utama yang Diterapkan
-1. **Indexing Database (`schema.sql`)**:
-   - `UNIQUE(visit_date, member_id)` mencegah duplikasi kunjungan harian.
-   - Index `idx_visits_date`, `idx_loans_status_date`, `idx_members_active_kelas`, dan `idx_books_active_title` mencegah *full table scan*.
-2. **Batch Write + Anti-Duplikasi (`src/index.js`)**:
-   - Endpoint `POST /api/visits/batch` memakai `env.DB.batch()` dengan `ON CONFLICT(visit_date, member_id) DO NOTHING`.
-3. **Pagination & Cache-Control**:
-   - `/api/books` dan `/api/loans` dibatasi `LIMIT`/`OFFSET` agar tidak menarik seluruh tabel sekaligus.
-   - `/api/members` memakai `Cache-Control: public, max-age=300` dan `/api/books` memakai `max-age=120`.
-4. **Anti Infinite Loop (`public/sw.js`)**:
-   - Tidak memaksa `skipWaiting()` agresif dan tidak meng-cache endpoint `/api/`.
-
-## Cara Pasang (Tanpa Merusak Aset Lama)
-1. Salin seluruh aset gambar/katalog lama dari folder `public/` Anda (seperti `katalog_full.tsv`, `kartu_template_*.png`, `logo_*.jpg`, `kop_surat.jpg`, dan ikon PWA) ke dalam folder `public/` paket ini.
-2. Buat database D1 (jika belum ada):
-   ```bash
-   npx wrangler d1 create perpustakaan-senang-baca-db
-   ```
-3. Masukkan `database_id` ke `wrangler.jsonc`.
-4. Jalankan skema dan index:
-   ```bash
-   npx wrangler d1 execute perpustakaan-senang-baca-db --file=./schema.sql --remote
-   ```
-5. Deploy:
-   ```bash
-   npx wrangler deploy
-   ```
+## Cara Deploy
+1. Install dependensi: `npm install`
+2. Buat database D1: `npx wrangler d1 create perpustakaan_db`
+3. Salin `database_id` hasil perintah di atas ke `wrangler.jsonc`.
+4. Jalankan skema database: `npm run db:init:remote`
+5. Deploy aplikasi: `npm run deploy`
