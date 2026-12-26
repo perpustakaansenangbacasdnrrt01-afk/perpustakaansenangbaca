@@ -1,6 +1,13 @@
 {
-  "name": "senangbaca",
+  "name": "perpustakaan-senang-baca-optimized",
+  "version": "2.1.4",
   "private": true,
-  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
-  "devDependencies": { "wrangler": "^4" }
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute perpustakaan-senang-baca-db --file=./schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^3.100.0"
+  }
 }
