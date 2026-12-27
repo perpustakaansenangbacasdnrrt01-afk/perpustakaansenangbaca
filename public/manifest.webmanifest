@@ -1,9 +1,34 @@
 {
-  "name": "Perpustakaan Senang Baca",
+  "id": "/",
+  "name": "Perpustakaan Senang Baca SDN Rorotan 01",
   "short_name": "Senang Baca",
-  "description": "Aplikasi perpustakaan digital cepat & hemat kuota berbasis Cloudflare D1 dengan dukungan scan barcode.",
+  "description": "Aplikasi daftar kunjungan Perpustakaan Senang Baca SDN Rorotan 01",
+  "lang": "id",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#1e40af"
+  "orientation": "any",
+  "background_color": "#f0fdf4",
+  "theme_color": "#166534",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }

@@ -1,17 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "perpustakaan-senang-baca",
+  "name": "senangbaca",
   "main": "src/index.js",
-  "compatibility_date": "2025-01-01",
+  "compatibility_date": "2026-12-13",
+  "workers_dev": true,
   "assets": {
     "directory": "./public",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": true
   },
+  // Database D1 dibuat OTOMATIS oleh Cloudflare saat deploy pertama (tidak perlu database_id).
+  // Data tersimpan permanen dan tidak terhapus saat aplikasi di-update.
   "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "perpustakaan_db",
-      "database_id": "GANTI-DENGAN-DATABASE-ID-ANDA"
-    }
+    { "binding": "DB", "database_name": "senangbaca-db" }
   ]
 }
