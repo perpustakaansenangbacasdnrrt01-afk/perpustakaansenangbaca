@@ -3538,7 +3538,9 @@ async function pollSharedState(){if(!SHARED_API||sharedBusy||restoreBusy)return;
 const state=await fetchSharedState();if(!state||sharedBusy||restoreBusy||sharedDirty)return;const h=sharedHash(state);if(h&&h!==lastSharedHash){await replaceLocalFromShared(state);lastSharedHash=h;setSharedRevision(state.revision||0);populateSelects();populateStudentNames();populateStaffNames();renderMasterData();renderCatalogPage();await loadData();updateBackupSummary();showToast('Data dari browser lain berhasil disinkronkan.','success')}}
 // v214: hemat D1. Tab tersembunyi tidak memeriksa server; bila 5 menit tidak disentuh, pemeriksaan cukup tiap 60 detik.
 // Saat tab dibuka lagi, disentuh lagi, atau internet tersambung lagi, data langsung diperiksa.
-const SHARED_IDLE_AFTER=5*60000, SHARED_IDLE_EVERY=60000;
+const SHARED_IDLE_AFTER=5*60000, SHARED_IDLE_EVERY=5*60000;
+// v215: cek server tiap 1 menit (5 menit bila didiamkan). Kirim ulang data yang gagal tetap memakai jeda lama.
+const SHARED_ACTIVE_EVERY=/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname)?5000:60000;
 let sharedLastActive=Date.now(), sharedLastPoll=Date.now(), sharedPolling=false;
 async function runSharedPoll(){if(sharedPolling)return;sharedPolling=true;sharedLastPoll=Date.now();try{await pollSharedState()}finally{sharedPolling=false}}
 function sharedPollTick(){
@@ -3546,7 +3548,8 @@ function sharedPollTick(){
   if(pending){if(now<sharedRetryAt)return}
   else if(sharedReady){
     if(document.visibilityState==='hidden')return;
-    if(now-sharedLastActive>SHARED_IDLE_AFTER&&now-sharedLastPoll<SHARED_IDLE_EVERY-500)return;
+    const gap=now-sharedLastActive>SHARED_IDLE_AFTER?SHARED_IDLE_EVERY:SHARED_ACTIVE_EVERY;
+    if(now-sharedLastPoll<gap-500)return;
   }
   runSharedPoll();
 }

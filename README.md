@@ -108,3 +108,7 @@ Label buku, katalog per judul, dan kartu peminjaman bisa dipilih dengan No. judu
 - Salinan darurat saat bentrok hanya dibuat bila data master (murid, buku, barang, dll.) berbeda.
 - Data yang sama tidak dibaca ulang dari D1 selama Worker masih aktif; pemeriksaan tabel hanya dilakukan bila tabel belum ada.
 Format data di D1 tidak berubah.
+
+## Hemat seperti Daftar Hadir (v215)
+- Cek server tiap 1 menit (5 menit bila didiamkan).
+- Cadangan riwayat maks. tiap 30 menit (segera bila data menyusut tajam) dan dipadatkan (gzip).

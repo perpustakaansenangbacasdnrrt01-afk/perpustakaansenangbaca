@@ -12,6 +12,32 @@ const CHUNK = 600000;                 // karakter per baris
 const MAX_BODY = 15 * 1024 * 1024;    // batas data (15 MB) agar jumlah query per permintaan tetap aman
 // v200: hemat penyimpanan D1. Data aktif tetap utuh & permanen; yang dikurangi hanya jumlah salinan riwayat cadangan.
 const KEEP_RECENT = 3, KEEP_DAYS = 7, KEEP_RESCUE = 2;
+// v215: cadangan riwayat maks. tiap 30 menit (segera bila data menyusut tajam) dan dipadatkan (gzip).
+const BACKUP_INTERVAL_MS = 30 * 60 * 1000, GZ = 'gz1:';
+
+async function gzip(text) {
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return GZ + btoa(bin);
+}
+async function gunzip(data) {
+  const bytes = Uint8Array.from(atob(data.slice(GZ.length)), c => c.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+// Memadatkan satu cadangan dalam satu transaksi; bila gagal, cadangan asli tetap utuh.
+async function compressGen(db, gen) {
+  const r = await db.prepare("SELECT v FROM pb_chunks WHERE gen = ?1 ORDER BY i").bind(gen).all();
+  const text = (r.results || []).map(x => x.v).join('');
+  if (!text || text.startsWith(GZ)) return;
+  const parts = splitChunks(await gzip(text));
+  const still = "EXISTS (SELECT 1 FROM pb_meta WHERE instr(history, ?2) > 0)";
+  await db.batch([
+    db.prepare("DELETE FROM pb_chunks WHERE gen = ?1 AND " + still).bind(gen, gen),
+    ...parts.map((c, i) => db.prepare("INSERT INTO pb_chunks (gen, i, v) SELECT ?1, ?3, ?4 WHERE " + still).bind(gen, gen, i, c))
+  ]);
+}
 
 const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }
@@ -58,8 +84,10 @@ let genCache = { gen: '', text: '' };
 async function readGen(db, gen, expectChunks) {
   const r = await db.prepare("SELECT v FROM pb_chunks WHERE gen = ?1 ORDER BY i").bind(gen).all();
   const rows = r.results || [];
-  if (!rows.length || (expectChunks && rows.length !== expectChunks)) return null;
-  try { const s = JSON.parse(rows.map(x => x.v).join('')); return isValidState(s) ? s : null; } catch (e) { return null; }
+  if (!rows.length) return null;
+  const packed = rows[0].v.startsWith(GZ);   // cadangan padat: jumlah potongannya berbeda dari catatan riwayat
+  if (!packed && expectChunks && rows.length !== expectChunks) return null;
+  try { let text = rows.map(x => x.v).join(''); if (packed) text = await gunzip(text); const s = JSON.parse(text); return isValidState(s) ? s : null; } catch (e) { return null; }
 }
 function parseHistory(meta) { try { const h = JSON.parse(meta.history || '[]'); return Array.isArray(h) ? h : []; } catch (e) { return []; } }
 
@@ -109,7 +137,7 @@ async function handleStateGet(db, url) {
   return jsonText(text);
 }
 
-async function handleStatePut(db, request) {
+async function handleStatePut(db, request, ctx) {
   const len = Number(request.headers.get('content-length') || 0);
   if (len > MAX_BODY) return json({ ok: false, error: 'Data terlalu besar untuk disimpan.' }, 413);
   const raw = await request.text();
@@ -138,7 +166,8 @@ async function handleStatePut(db, request) {
 
   const now = new Date();
   state.version = 3; state.revision = curRev + 1; state.updatedAt = now.toISOString(); delete state.baseRevision;
-  const chunks = splitChunks(JSON.stringify(state));
+  const text = JSON.stringify(state);
+  const chunks = splitChunks(text);
   const gen = 'g' + state.revision + '-' + newId();
   const weight = stateWeight(state);
 
@@ -146,9 +175,18 @@ async function handleStatePut(db, request) {
   await db.batch(chunks.map((c, i) => db.prepare("INSERT INTO pb_chunks (gen, i, v) VALUES (?1, ?2, ?3)").bind(gen, i, c)));
 
   // 2) aktifkan secara atomik hanya jika revisi belum berubah (anti tabrakan antar perangkat)
-  const hist = parseHistory(meta);
+  let hist = parseHistory(meta);
+  // v215: versi sebelumnya disimpan sebagai cadangan hanya bila sudah waktunya; selain itu langsung dihapus.
+  const prev = hist.find(h => h.gen === meta.gen);
+  let backup = null, skipped = null;
+  if (prev) {
+    const lastKept = Math.max(0, ...hist.filter(h => h !== prev).map(h => h.kept || Date.parse(h.at) || 0));
+    if (now.getTime() - lastKept >= BACKUP_INTERVAL_MS || weight < prev.weight * 0.7) { backup = prev; prev.kept = now.getTime(); }
+    else { skipped = prev; hist = hist.filter(h => h !== prev); }
+  }
   hist.push({ gen, rev: state.revision, at: state.updatedAt, chunks: chunks.length, weight, hash });
   const { kept, dropped } = pruneHistory(hist, now.getTime());
+  if (skipped) dropped.push(skipped);
   const cas = await db.prepare("UPDATE pb_meta SET revision = ?1, gen = ?2, chunks = ?3, weight = ?4, updated_at = ?5, history = ?6 WHERE id = 1 AND revision = ?7")
     .bind(state.revision, gen, chunks.length, weight, state.updatedAt, JSON.stringify(kept), curRev).run();
   const changed = cas && cas.meta ? cas.meta.changes : 0;
@@ -160,7 +198,11 @@ async function handleStatePut(db, request) {
   }
   // 3) bersihkan generasi yang sudah keluar dari riwayat
   if (dropped.length) { try { await db.batch(dropped.map(h => db.prepare("DELETE FROM pb_chunks WHERE gen = ?1").bind(h.gen))); } catch (e) { /* dibersihkan pada penyimpanan berikutnya */ } }
-  genCache = { gen, text: JSON.stringify(state) };
+  genCache = { gen, text };
+  if (backup && kept.includes(backup)) {
+    const job = compressGen(db, backup.gen).catch(() => {});
+    if (ctx) ctx.waitUntil(job); else await job;
+  }
   return json({ ok: true, revision: state.revision, updatedAt: state.updatedAt });
 }
 
@@ -277,7 +319,7 @@ function wantsPage(request, p) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, '');
     const secure = url.protocol === 'https:';
@@ -303,7 +345,7 @@ export default {
       if (p === '/api/history' && request.method === 'GET') { const m = await readMeta(env.DB); return json({ ok: true, current: Number(m.revision || 0), history: parseHistory(m).map(h => ({ rev: h.rev, at: h.at, weight: h.weight })).reverse() }); }
       if (p === '/api/state') {
         if (request.method === 'GET') return await handleStateGet(env.DB, url);
-        if (request.method === 'PUT') return await handleStatePut(env.DB, request);
+        if (request.method === 'PUT') return await handleStatePut(env.DB, request, ctx);
         return json({ error: 'Method not allowed' }, 405);
       }
       if (p === '/api/rescue' && request.method === 'POST') return await handleRescue(env.DB, request);

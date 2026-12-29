@@ -1,3 +1,4 @@
+// v215: cek server lebih jarang; cadangan server dipadatkan; cache dinaikkan.
 // v214: hemat baca/tulis D1 (sinkronisasi); cache dinaikkan.
 // v213: label buku, katalog per judul, dan kartu peminjaman bisa dipilih lewat judul buku; cache dinaikkan.
 // v212: unduhan kartu anggota bisa memilih lewat nama atau nomor; cache dinaikkan.
@@ -17,7 +18,7 @@
 // Penyebab umum: halaman yang tersimpan di cache berasal dari pengalihan (redirect, mis. /index.html -> /) lalu dipakai untuk
 // membuka halaman -> browser menolaknya. Sekarang semua halaman utama disimpan & disajikan tanpa status "redirected",
 // dan halaman login tidak pernah ikut tersimpan di cache.
-const CACHE='senang-baca-v214';
+const CACHE='senang-baca-v215';
 const ROOT=new URL('./',self.registration.scope).href;
 const APP_ASSETS=['./','./manifest.webmanifest','./logo_perpustakaan.jpg','./logo_perpustakaan_dashboard.png','./katalog_full.tsv','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon-48.png','./kartu_template_anggota.png','./kartu_template_murid.png'];
 // v199: respons yang merupakan file unduhan atau terlalu besar tidak ikut disimpan di cache (hemat penyimpanan).
